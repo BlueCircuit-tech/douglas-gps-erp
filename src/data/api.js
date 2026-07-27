@@ -11,7 +11,7 @@ export const rowToApp = (row) => {
 }
 
 const DATE_FIELDS = {
-  clients: ['contratoInicio', 'criadoEm', 'dataAtivacao', 'dataCancelamento'],
+  clients: ['contratoInicio', 'criadoEm', 'dataAtivacao', 'dataCancelamento', 'dataFaturamento'],
   fornecedores: ['criadoEm'],
   equipamentos: ['data'],
   chips: ['data', 'dataCancelamento'],

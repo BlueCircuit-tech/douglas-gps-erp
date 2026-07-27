@@ -41,7 +41,7 @@ export default function Clientes() {
     const novo = {
       ...form,
       id: uid('c'),
-      criadoEm: new Date().toISOString().slice(0, 10),
+      criadoEm: form.criadoEm || new Date().toISOString().slice(0, 10),
       contratoInicio: form.ativo ? new Date().toISOString().slice(0, 10) : '',
       historicoVendas: [],
       conversas: [],
@@ -84,7 +84,7 @@ export default function Clientes() {
       'dataAtivacao',
     ], [
       ['Douglas Rastreamento', 'Douglas', 'PJ', '12345678000190', '', '', '11', '999999999', 'fin@douglas.com', '11', '999999999', '01310-100', 'Av. Paulista', '100', 'Bela Vista', 'São Paulo', 'SP', 'www.douglas.com', 'Cliente ativo', 'ativo',
-        '', '', 'p_basico', 79.9, 150, 1, 12, new Date().toISOString().slice(0, 10)],
+        '', '', '', 79.9, 150, 1, 12, new Date().toISOString().slice(0, 10)],
     ])
   }
 
@@ -121,7 +121,7 @@ export default function Clientes() {
           observacoes: row.observacoes || '',
           socioId: row.socioId || (isVendedor ? user.id : ''),
           vendedorId: row.vendedorResponsavelId || '',
-          planoId: row.planoId || 'p_basico',
+          planoId: row.planoId || '',
           valorMensal: Number(row.valorMensal) || 79.9,
           valorInstalacao: Number(row.valorInstalacao) || 150,
           quantidadeEquipamentos: Number(row.quantidadeEquipamentos) || 1,

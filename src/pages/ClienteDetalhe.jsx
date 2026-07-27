@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Pencil, Cake, MapPin, Phone, Mail, FileText, Download, Plus,
-  MessageCircle, Smartphone, Wallet, User, ClipboardList, DollarSign, Wrench,
+  MessageCircle, Wallet, User, ClipboardList, DollarSign, Wrench,
   AlertTriangle, CheckCircle2, Users2, Globe, History, Boxes, TrendingUp, TrendingDown, Car,
 } from 'lucide-react'
 import { api, clientsApi, syncRecorrencia, logAudit } from '../data/api.js'
@@ -20,7 +20,7 @@ import { mensalidadeTotal } from '../lib/recorrencia.js'
 const CANAIS = {
   whatsapp: { label: 'WhatsApp', icon: MessageCircle, tone: 'green' },
   email:    { label: 'E-mail',   icon: Mail,          tone: 'blue' },
-  sms:      { label: 'SMS',      icon: Smartphone,    tone: 'purple' },
+  visita:   { label: 'Visita',   icon: MapPin,        tone: 'purple' },
   ligacao:  { label: 'Ligação',  icon: Phone,         tone: 'amber' },
 }
 
@@ -78,6 +78,8 @@ export default function ClienteDetalhe() {
   const [waMsg, setWaMsg] = useState('')
   const [convOpen, setConvOpen] = useState(false)
   const [convForm, setConvForm] = useState({ canal: 'whatsapp', descricao: '', data: new Date().toISOString().slice(0, 10) })
+  const [vendaOpen, setVendaOpen] = useState(false)
+  const [vendaForm, setVendaForm] = useState({ tipo: 'venda', data: new Date().toISOString().slice(0, 10), quantidade: 1, valorUnit: '', prazoMeses: 12, descricao: '' })
 
   // Coleções filtradas pelo cliente
   const docs = useMemo(
@@ -194,6 +196,37 @@ export default function ClienteDetalhe() {
       refetch()
     } catch (e) {
       toast('Erro: ' + e.message, 'error')
+    }
+  }
+
+  const adicionarVenda = async () => {
+    const qtd = Number(vendaForm.quantidade) || 0
+    const vUnit = Number(vendaForm.valorUnit) || 0
+    if (qtd <= 0) { toast('Informe a quantidade de equipamentos', 'error'); return }
+    if (!vendaForm.data) { toast('Informe a data', 'error'); return }
+    const isVenda = vendaForm.tipo === 'venda'
+    const registro = {
+      id: uid('hv'),
+      tipo: vendaForm.tipo,
+      data: vendaForm.data,
+      quantidade: qtd,
+      valorUnit: vUnit,
+      valorMensal: qtd * vUnit,
+      prazoMeses: Number(vendaForm.prazoMeses) || 0,
+      descricao: vendaForm.descricao.trim() || `${isVenda ? 'Venda' : 'Cancelamento'} — ${qtd} equipamento(s)`,
+    }
+    setSaving(true)
+    try {
+      await clientsApi.update(cliente.id, { historicoVendas: [registro, ...(cliente.historicoVendas || [])] })
+      logAudit(user.id, 'adicionar', 'venda', `${isVenda ? 'Venda' : 'Cancelamento'} registrada — ${nome}`)
+      toast('Registro adicionado ao histórico')
+      setVendaOpen(false)
+      setVendaForm({ tipo: 'venda', data: new Date().toISOString().slice(0, 10), quantidade: 1, valorUnit: '', prazoMeses: 12, descricao: '' })
+      refetch()
+    } catch (e) {
+      toast('Erro: ' + e.message, 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -319,7 +352,8 @@ export default function ClienteDetalhe() {
                 <Row label="Instalação total"><b className="mono">{BRL((cliente.valorInstalacao || 0) * (cliente.quantidadeEquipamentos || 0))}</b></Row>
                 <div className="divider" />
                 <Row label="Prazo do contrato">{cliente.prazoMeses ? `${cliente.prazoMeses} meses` : '—'}</Row>
-                <Row label="Data de ativação">{fmtDate(cliente.dataAtivacao)}</Row>
+                <Row label="Data do cadastro">{fmtDate(cliente.criadoEm)}</Row>
+                <Row label="Data de faturamento">{fmtDate(cliente.dataFaturamento)}</Row>
                 <Row label="Data de cancelamento">{fmtDate(cliente.dataCancelamento)}</Row>
                 <Row label="Parcelas em aberto"><b className="mono">{parcelasFuturas.length}</b></Row>
                 <Row label="Vendedor">{userName(cliente.socioId)}</Row>
@@ -401,7 +435,9 @@ export default function ClienteDetalhe() {
       {/* ---------------- HISTÓRICO DE VENDAS ---------------- */}
       {tab === 'historico' && (
         <Card style={{ marginTop: 16 }}>
-          <CardHead title="Histórico de vendas e cancelamentos" sub={`${historico.length} evento(s)`} icon={<History size={18} />} />
+          <CardHead title="Histórico de vendas e cancelamentos" sub={`${historico.length} evento(s)`} icon={<History size={18} />}>
+            <Btn variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => setVendaOpen(true)}>Adicionar venda</Btn>
+          </CardHead>
           <div className="table-wrap">
             <table className="tbl">
               <thead>
@@ -609,6 +645,43 @@ export default function ClienteDetalhe() {
         <Field label="Mensagem" hint="A mensagem ficará registrada no histórico de comunicações.">
           <textarea rows={4} value={waMsg} onChange={(e) => setWaMsg(e.target.value)} placeholder="Digite a mensagem para o cliente..." />
         </Field>
+      </Modal>
+
+      {/* ---------------- MODAL: Adicionar venda ---------------- */}
+      <Modal
+        open={vendaOpen} onClose={() => setVendaOpen(false)}
+        title="Adicionar venda" icon={<History size={20} color="var(--brand)" />}
+        footer={<><Btn onClick={() => setVendaOpen(false)}>Cancelar</Btn><Btn variant="primary" onClick={adicionarVenda} disabled={saving}>{saving ? 'Salvando...' : 'Salvar registro'}</Btn></>}
+      >
+        <Field label="Tipo">
+          <Segmented
+            value={vendaForm.tipo}
+            onChange={(v) => setVendaForm((f) => ({ ...f, tipo: v }))}
+            options={[{ value: 'venda', label: 'Venda' }, { value: 'cancelamento', label: 'Cancelamento' }]}
+          />
+        </Field>
+        <div className="form-row">
+          <Field label="Data" required>
+            <input type="date" value={vendaForm.data} onChange={(e) => setVendaForm((f) => ({ ...f, data: e.target.value }))} />
+          </Field>
+          <Field label="Quantidade de equipamentos" required>
+            <input type="number" step="1" min="1" value={vendaForm.quantidade} onChange={(e) => setVendaForm((f) => ({ ...f, quantidade: e.target.value }))} />
+          </Field>
+        </div>
+        <div className="form-row">
+          <Field label="Valor mensal por equipamento (R$)">
+            <input type="number" step="0.01" min="0" value={vendaForm.valorUnit} onChange={(e) => setVendaForm((f) => ({ ...f, valorUnit: e.target.value }))} />
+          </Field>
+          <Field label="Prazo (meses)">
+            <input type="number" step="1" min="0" value={vendaForm.prazoMeses} onChange={(e) => setVendaForm((f) => ({ ...f, prazoMeses: e.target.value }))} />
+          </Field>
+        </div>
+        <Field label="Descrição" hint="Opcional">
+          <textarea rows={2} value={vendaForm.descricao} onChange={(e) => setVendaForm((f) => ({ ...f, descricao: e.target.value }))} placeholder="Detalhes da venda ou cancelamento..." />
+        </Field>
+        <div className="mut" style={{ fontSize: 12, marginTop: 4 }}>
+          Mensalidade do registro: <span className="bold mono">{BRL((Number(vendaForm.quantidade) || 0) * (Number(vendaForm.valorUnit) || 0))}</span>/mês
+        </div>
       </Modal>
     </>
   )

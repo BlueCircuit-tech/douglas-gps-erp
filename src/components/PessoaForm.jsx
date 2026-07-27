@@ -20,9 +20,9 @@ export const emptyPessoa = (kind = 'cliente') => ({
     ? {
         emailFinanceiro: '', whatsappFinanceiroDdd: '', whatsappFinanceiroNum: '',
         socioNome: '', socioCpf: '',
-        stage: 'novo', planoId: 'p_basico', socioId: '',
+        stage: 'novo', planoId: '', socioId: '',
         valorMensal: 79.9, valorInstalacao: 150, quantidadeEquipamentos: 1, prazoMeses: 12,
-        dataAtivacao: '', dataCancelamento: '',
+        criadoEm: '', dataFaturamento: '', dataAtivacao: '', dataCancelamento: '',
         historicoVendas: [], conversas: [],
       }
     : {}),
@@ -44,6 +44,7 @@ export const fromPessoa = (c, kind = 'cliente') => ({
         planoId: c.planoId || '', socioId: c.socioId || '',
         valorMensal: c.valorMensal ?? 0, valorInstalacao: c.valorInstalacao ?? 0,
         quantidadeEquipamentos: c.quantidadeEquipamentos ?? 0, prazoMeses: c.prazoMeses ?? 12,
+        criadoEm: c.criadoEm || '', dataFaturamento: c.dataFaturamento || '',
         dataAtivacao: c.dataAtivacao || '', dataCancelamento: c.dataCancelamento || '',
       }
     : {}),
@@ -122,7 +123,7 @@ export function PessoaForm({ kind = 'cliente', form, setForm, db }) {
           <Field label="RG"><input value={form.rg} onChange={(e) => set({ rg: e.target.value })} /></Field>
         )}
       </div>
-      {isCliente && (
+      {isCliente && form.tipo === 'PJ' && (
         <div className="form-row">
           <Field label="Sócio do cliente" hint="Sócio/proprietário da empresa cliente">
             <input value={form.socioNome} onChange={(e) => set({ socioNome: e.target.value })} placeholder="Nome do sócio" />
@@ -254,8 +255,9 @@ export function PessoaForm({ kind = 'cliente', form, setForm, db }) {
             <Field label="Valor total da instalação (calculado)" hint="Instalação × quantidade"><input value={brl(totalInstalacao)} disabled /></Field>
             <div />
           </div>
-          <div className="form-row">
-            <Field label="Data de ativação"><input type="date" value={form.dataAtivacao} onChange={(e) => set({ dataAtivacao: e.target.value })} /></Field>
+          <div className="form-row-3">
+            <Field label="Data do cadastro"><input type="date" value={form.criadoEm} onChange={(e) => set({ criadoEm: e.target.value })} /></Field>
+            <Field label="Data de faturamento" hint="Dia/mês de referência do faturamento"><input type="date" value={form.dataFaturamento} onChange={(e) => set({ dataFaturamento: e.target.value })} /></Field>
             <Field label="Data de cancelamento"><input type="date" value={form.dataCancelamento} onChange={(e) => set({ dataCancelamento: e.target.value })} /></Field>
           </div>
         </>
