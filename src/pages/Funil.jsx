@@ -83,7 +83,7 @@ export default function Funil() {
       telefoneFixo: '', emailFinanceiro: '', whatsappFinanceiro: '', site: '',
       endereco: { cep: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: '' },
       contatos: [], historicoVendas: [], conversas: [],
-      planoId: 'p_basico', socioId: form.vendedorId, vendedorId: '',
+      planoId: '', socioId: form.vendedorId || '', vendedorId: '',
       valorMensal: Number(form.valorMensal) || 0, quantidadeEquipamentos: Number(form.quantidadeEquipamentos) || 0,
       prazoMeses: 12, valorInstalacao: 150,
       observacoes: `Período de retorno: ${form.periodoRetorno || 'Não informado'}`, criadoEm: new Date().toISOString().slice(0, 10), contratoInicio: '',
