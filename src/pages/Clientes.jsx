@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { UserPlus, Search, Users, Phone, Mail, Upload, Download } from 'lucide-react'
-import { api, clientsApi, logAudit } from '../data/api.js'
+import { UserPlus, Search, Users, Phone, Mail, Upload, Download, Pencil, Trash2 } from 'lucide-react'
+import { api, clientsApi, syncRecorrencia, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { BRL, maskDoc, fone, uid } from '../lib/format.js'
@@ -9,7 +9,7 @@ import { lerPlanilha, baixarModelo } from '../lib/planilha.js'
 import {
   PageHead, Card, Btn, Badge, Avatar, Modal, EmptyState, Segmented, useToast, StatusBadge,
 } from '../components/ui.jsx'
-import { PessoaForm, emptyPessoa } from '../components/PessoaForm.jsx'
+import { PessoaForm, emptyPessoa, fromPessoa } from '../components/PessoaForm.jsx'
 import { gerarParcelas, mensalidadeTotal, eventoHistorico } from '../lib/recorrencia.js'
 
 export default function Clientes() {
@@ -22,9 +22,13 @@ export default function Clientes() {
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState(() => emptyPessoa('cliente'))
+  const [editId, setEditId] = useState(null)      // cliente em edição (modal)
+  const [editForm, setEditForm] = useState(null)
+  const [delItem, setDelItem] = useState(null)    // cliente aguardando confirmação de exclusão
 
   const isVendedor = user?.role === 'vendedor'
 
+  // Lista filtrada e em ordem alfabética (pedido da reunião de 04/08).
   const list = useMemo(() => {
     return (db.clients || []).filter((c) => {
       if (isVendedor && c.socioId !== user.id) return false
@@ -33,7 +37,7 @@ export default function Clientes() {
       if (filter === 'leads' && c.status !== 'lead') return false
       const txt = `${c.razaoSocial} ${c.nomeFantasia} ${c.cpfCnpj} ${c.email}`.toLowerCase()
       return txt.includes(q.toLowerCase())
-    })
+    }).sort((a, b) => (a.nomeFantasia || a.razaoSocial || '').localeCompare(b.nomeFantasia || b.razaoSocial || '', 'pt-BR', { sensitivity: 'base' }))
   }, [db, q, filter, isVendedor, user.id])
 
   const salvar = async () => {
@@ -68,6 +72,44 @@ export default function Clientes() {
       toast('Erro ao salvar: ' + e.message, 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Edição rápida direto da lista (mesmo fluxo do detalhe do cliente).
+  const abrirEdicao = (e, c) => { e.stopPropagation(); setEditForm(fromPessoa(c, 'cliente')); setEditId(c.id) }
+
+  const salvarEdicao = async () => {
+    const cliente = (db.clients || []).find((c) => c.id === editId)
+    if (!cliente) return
+    if (!editForm.razaoSocial.trim()) { toast('Informe o nome / razão social', 'error'); return }
+    const next = { ...cliente, ...editForm }
+    if (next.ativo && !next.contratoInicio) next.contratoInicio = new Date().toISOString().slice(0, 10)
+    setSaving(true)
+    try {
+      const evento = await syncRecorrencia(cliente, next)
+      if (evento) next.historicoVendas = [evento, ...(cliente.historicoVendas || [])]
+      await clientsApi.update(cliente.id, next)
+      logAudit(user.id, 'editar', 'cliente', `Editou ${editForm.nomeFantasia || editForm.razaoSocial}`)
+      toast('Cliente atualizado com sucesso')
+      setEditId(null)
+      refetch()
+    } catch (e) {
+      toast('Erro ao salvar: ' + e.message, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const excluirCliente = async () => {
+    if (!delItem) return
+    try {
+      await clientsApi.remove(delItem.id)
+      logAudit(user.id, 'excluir', 'cliente', `Excluiu ${delItem.nomeFantasia || delItem.razaoSocial}`)
+      toast('Cliente excluído')
+      setDelItem(null)
+      refetch()
+    } catch (e) {
+      toast('Erro ao excluir: ' + e.message, 'error')
     }
   }
 
@@ -183,13 +225,12 @@ export default function Clientes() {
           <table className="tbl">
             <thead>
               <tr>
-                <th>Cliente</th><th>Tipo</th><th>Contato</th><th className="right">Equip.</th><th className="right">Mensalidade</th><th>Vendedor</th><th>Status</th>
+                <th>Cliente</th><th>Tipo</th><th>Contato</th><th className="right">Equip.</th><th className="right">Mensalidade</th><th>Vendedor</th><th>Status</th><th className="right">Ações</th>
               </tr>
             </thead>
             <tbody>
               {list.map((c) => {
                 const socio = (db.users || []).find((u) => u.id === c.socioId)
-                const vend = (db.users || []).find((u) => u.id === c.vendedorId)
                 return (
                   <tr key={c.id} className="clickable" onClick={() => navigate(`/clientes/${c.id}`)}>
                     <td>
@@ -209,8 +250,13 @@ export default function Clientes() {
                     <td className="right mono">{c.quantidadeEquipamentos ?? 0}</td>
                     <td className="right mono bold">{BRL(mensalidadeTotal(c))}</td>
                     <td>{socio?.name || '—'}</td>
-                    <td>{vend?.name || '—'}</td>
                     <td><StatusBadge status={c.ativo ? 'ativo' : (c.status === 'lead' ? 'lead' : 'inativo')} /></td>
+                    <td className="right nowrap">
+                      <div className="flex gap-6" style={{ justifyContent: 'flex-end' }}>
+                        <Btn size="sm" icon={<Pencil size={13} />} onClick={(e) => abrirEdicao(e, c)}>Editar</Btn>
+                        <Btn size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={(e) => { e.stopPropagation(); setDelItem(c) }} title="Excluir" />
+                      </div>
+                    </td>
                   </tr>
                 )
               })}
@@ -224,6 +270,24 @@ export default function Clientes() {
       <Modal open={open} onClose={() => setOpen(false)} size="lg" title="Cadastro de Cliente" icon={<UserPlus size={20} color="var(--brand)" />}
         footer={<><Btn onClick={() => setOpen(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvar} disabled={saving}>{saving ? 'Salvando...' : 'Salvar cliente'}</Btn></>}>
         <PessoaForm kind="cliente" form={form} setForm={setForm} db={db} />
+      </Modal>
+
+      {/* Modal: editar cliente direto da lista */}
+      {editForm && (
+        <Modal open={!!editId} onClose={() => setEditId(null)} size="lg" title="Editar cliente" icon={<Pencil size={20} color="var(--brand)" />}
+          footer={<><Btn onClick={() => setEditId(null)}>Cancelar</Btn><Btn variant="primary" onClick={salvarEdicao} disabled={saving}>{saving ? 'Salvando...' : 'Salvar alterações'}</Btn></>}>
+          <PessoaForm kind="cliente" form={editForm} setForm={setEditForm} db={db} />
+        </Modal>
+      )}
+
+      {/* Modal: confirmar exclusão */}
+      <Modal open={!!delItem} onClose={() => setDelItem(null)} title="Excluir cliente" icon={<Trash2 size={20} color="var(--red)" />}
+        footer={<><Btn onClick={() => setDelItem(null)}>Cancelar</Btn><Btn variant="danger" onClick={excluirCliente}>Excluir</Btn></>}>
+        {delItem && (
+          <div className="soft">
+            Excluir o cliente <b>{delItem.nomeFantasia || delItem.razaoSocial}</b>? Contatos, histórico e vínculos deste cadastro serão removidos.
+          </div>
+        )}
       </Modal>
     </>
   )

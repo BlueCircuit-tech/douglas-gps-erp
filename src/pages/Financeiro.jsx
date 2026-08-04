@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react'
+import { useParams, Navigate } from 'react-router-dom'
 import {
   Plus, Wallet, Receipt, DollarSign, TrendingUp,
-  Check, Trash2, Layers, Calculator, CalendarClock,
+  Check, Trash2, Layers, Calculator, CalendarClock, Pencil, CalendarRange, Search,
 } from 'lucide-react'
 import { api, clientName, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
@@ -35,16 +36,20 @@ function StatusFin({ item }) {
   return <StatusBadge status={item.status} />
 }
 
-const emptyReceber = () => ({ clientId: '', descricao: '', categoria: 'mensalidade', valor: '', vencimento: todayISO(), prazoMeses: '1' })
-const emptyPagar = () => ({ descricao: '', fornecedorId: '', valor: '', vencimento: todayISO() })
+const emptyReceber = () => ({ id: null, clientId: '', descricao: '', categoria: 'mensalidade', valor: '', vencimento: todayISO(), prazoMeses: '1' })
+const emptyPagar = () => ({ id: null, descricao: '', fornecedorId: '', valor: '', vencimento: todayISO() })
 
 export default function Financeiro() {
   const { db, refetch } = useCollections(['contasReceber', 'contasPagar', 'fornecedores', 'clients'])
   const { user } = useAuth()
   const toast = useToast()
 
-  const [tab, setTab] = useState('receber')
+  // Aba vem da rota (menu lateral separado: Contas a Receber / Contas a Pagar).
+  const { tab } = useParams()
   const [fStatus, setFStatus] = useState('todos')
+  const [dataIni, setDataIni] = useState('')
+  const [dataFim, setDataFim] = useState('')
+  const [busca, setBusca] = useState('')
 
   const [openR, setOpenR] = useState(false)
   const [openP, setOpenP] = useState(false)
@@ -68,16 +73,32 @@ export default function Financeiro() {
     return { receberAberto, pagarAberto, saldo: receberAberto - pagarAberto, recebidoMes }
   }, [db])
 
-  // ---------- Listas filtradas ----------
-  const aplicaStatus = (arr) => {
-    if (fStatus === 'todos') return arr
-    if (fStatus === 'pago') return arr.filter((x) => x.status === 'pago')
-    if (fStatus === 'aberto') return arr.filter((x) => x.status !== 'pago' && !isVencido(x))
-    if (fStatus === 'vencido') return arr.filter(isVencido)
-    return arr
+  // ---------- Listas filtradas (busca + status + período), ordenadas por vencimento ----------
+  const fornNome = (id) => {
+    const f = (db.fornecedores || []).find((x) => x.id === id)
+    return f ? (f.nomeFantasia || f.razaoSocial || '') : ''
   }
-  const listReceber = useMemo(() => aplicaStatus(db.contasReceber || []), [db, fStatus])
-  const listPagar = useMemo(() => aplicaStatus(db.contasPagar || []), [db, fStatus])
+  const aplicaFiltros = (arr, texto) => {
+    const term = busca.trim().toLowerCase()
+    return arr.filter((x) => {
+      const v = String(x.vencimento || '').slice(0, 10)
+      if (dataIni && v < dataIni) return false
+      if (dataFim && v > dataFim) return false
+      if (term && !texto(x).toLowerCase().includes(term)) return false
+      if (fStatus === 'pago') return x.status === 'pago'
+      if (fStatus === 'aberto') return x.status !== 'pago' && !isVencido(x)
+      if (fStatus === 'vencido') return isVencido(x)
+      return true
+    }).sort((a, b) => String(a.vencimento || '').localeCompare(String(b.vencimento || '')))
+  }
+  const listReceber = useMemo(
+    () => aplicaFiltros(db.contasReceber || [], (x) => `${clientName(x.clientId)} ${x.descricao || ''}`),
+    [db, fStatus, dataIni, dataFim, busca],
+  )
+  const listPagar = useMemo(
+    () => aplicaFiltros(db.contasPagar || [], (x) => `${x.descricao || ''} ${fornNome(x.fornecedorId)}`),
+    [db, fStatus, dataIni, dataFim, busca],
+  )
 
   // Totais por categoria nas contas a receber
   const totaisReceberCat = useMemo(() => {
@@ -112,6 +133,16 @@ export default function Financeiro() {
     }
   }
 
+  // Edição de lançamentos existentes (pré-preenche o modal).
+  const editarReceber = (c) => {
+    setFormR({ id: c.id, clientId: c.clientId || '', descricao: c.descricao || '', categoria: c.categoria || 'mensalidade', valor: String(c.valor ?? ''), vencimento: (c.vencimento || todayISO()).slice(0, 10), prazoMeses: '1' })
+    setOpenR(true)
+  }
+  const editarPagar = (c) => {
+    setFormP({ id: c.id, descricao: c.descricao || '', fornecedorId: c.fornecedorId || '', valor: String(c.valor ?? ''), vencimento: (c.vencimento || todayISO()).slice(0, 10) })
+    setOpenP(true)
+  }
+
   const salvarReceber = async () => {
     if (!formR.clientId) { toast('Selecione o cliente', 'error'); return }
     if (!formR.descricao.trim()) { toast('Informe a descrição', 'error'); return }
@@ -119,7 +150,14 @@ export default function Financeiro() {
     if (!valor || valor <= 0) { toast('Informe um valor válido', 'error'); return }
     const prazo = Number(formR.prazoMeses) || 1
     try {
-      if (prazo > 1) {
+      if (formR.id) {
+        await api.contasReceber.update(formR.id, {
+          clientId: formR.clientId, descricao: formR.descricao.trim(),
+          categoria: formR.categoria, valor, vencimento: formR.vencimento,
+        })
+        logAudit(user.id, 'editar', 'conta a receber', `${formR.descricao.trim()} · ${BRL(valor)}`)
+        toast('Conta a receber atualizada')
+      } else if (prazo > 1) {
         const valorParcela = +(valor / prazo).toFixed(2)
         const diff = +(valor - valorParcela * prazo).toFixed(2)
         const rows = []
@@ -162,12 +200,21 @@ export default function Financeiro() {
     const valor = +formP.valor
     if (!valor || valor <= 0) { toast('Informe um valor válido', 'error'); return }
     try {
-      await api.contasPagar.insert({
-        id: uid('cp'), descricao: formP.descricao.trim(), fornecedorId: formP.fornecedorId,
-        valor, vencimento: formP.vencimento, status: 'aberto',
-      })
-      logAudit(user.id, 'criar', 'conta a pagar', `${formP.descricao.trim()} · ${BRL(valor)}`)
-      toast('Conta a pagar adicionada')
+      if (formP.id) {
+        await api.contasPagar.update(formP.id, {
+          descricao: formP.descricao.trim(), fornecedorId: formP.fornecedorId,
+          valor, vencimento: formP.vencimento,
+        })
+        logAudit(user.id, 'editar', 'conta a pagar', `${formP.descricao.trim()} · ${BRL(valor)}`)
+        toast('Conta a pagar atualizada')
+      } else {
+        await api.contasPagar.insert({
+          id: uid('cp'), descricao: formP.descricao.trim(), fornecedorId: formP.fornecedorId,
+          valor, vencimento: formP.vencimento, status: 'aberto',
+        })
+        logAudit(user.id, 'criar', 'conta a pagar', `${formP.descricao.trim()} · ${BRL(valor)}`)
+        toast('Conta a pagar adicionada')
+      }
       setOpenP(false)
       setFormP(emptyPagar())
       refetch()
@@ -194,14 +241,36 @@ export default function Financeiro() {
     { value: 'pago', label: 'Pagos' },
   ]
 
+  if (tab !== 'receber' && tab !== 'pagar') return <Navigate to="/financeiro/receber" replace />
+
+  const filtroPeriodo = (
+    <div className="flex gap-8 wrap" style={{ alignItems: 'flex-end' }}>
+      <Field label="Buscar">
+        <div className="flex gap-6" style={{ alignItems: 'center', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 9, padding: '0 10px' }}>
+          <Search size={14} className="mut" />
+          <input
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={tab === 'receber' ? 'Cliente ou descrição...' : 'Descrição ou fornecedor...'}
+            style={{ border: 'none', background: 'transparent', outline: 'none', minWidth: 160 }}
+          />
+        </div>
+      </Field>
+      <Field label="De"><input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} /></Field>
+      <Field label="Até"><input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} /></Field>
+      {(dataIni || dataFim) && (
+        <Btn size="sm" icon={<CalendarRange size={14} />} onClick={() => { setDataIni(''); setDataFim('') }}>Limpar período</Btn>
+      )}
+      <Segmented value={fStatus} onChange={setFStatus} options={statusOptions} />
+    </div>
+  )
+
   return (
     <>
-      <PageHead title="Financeiro" subtitle="Contas a receber, contas a pagar e resumo por categoria">
-        <Segmented value={tab} onChange={setTab} options={[
-          { value: 'receber', label: 'Contas a Receber' },
-          { value: 'pagar', label: 'Contas a Pagar' },
-        ]} />
-      </PageHead>
+      <PageHead
+        title={tab === 'receber' ? 'Contas a Receber' : 'Contas a Pagar'}
+        subtitle={tab === 'receber' ? 'Lançamentos de clientes, filtros por período e status' : 'Despesas e fornecedores, filtros por período e status'}
+      />
 
       {/* KPIs */}
       <div className="grid grid-4">
@@ -216,7 +285,7 @@ export default function Financeiro() {
         <div style={{ display: 'grid', gridTemplateColumns: '1.7fr 1fr', gap: 12, marginTop: 16 }}>
         <Card>
           <CardHead title="Contas a Receber" sub={`${listReceber.length} lançamento(s)`} icon={<Wallet size={18} />}>
-            <Segmented value={fStatus} onChange={setFStatus} options={statusOptions} />
+            {filtroPeriodo}
             <Btn variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => { setFormR(emptyReceber()); setOpenR(true) }}>
               Adicionar
             </Btn>
@@ -242,6 +311,7 @@ export default function Financeiro() {
                       {c.status !== 'pago' && (
                         <Btn variant="green" size="sm" icon={<Check size={14} />} onClick={() => marcarPago('contasReceber', c)}>Pago</Btn>
                       )}
+                      <Btn variant="ghost" size="sm" icon={<Pencil size={14} />} onClick={() => editarReceber(c)} aria-label="Editar" />
                       <Btn variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => excluir('contasReceber', c, 'conta a receber')} aria-label="Excluir" />
                     </td>
                   </tr>
@@ -274,7 +344,7 @@ export default function Financeiro() {
       {tab === 'pagar' && (
         <Card style={{ marginTop: 16 }}>
           <CardHead title="Contas a Pagar" sub={`${listPagar.length} lançamento(s)`} icon={<Receipt size={18} />}>
-            <Segmented value={fStatus} onChange={setFStatus} options={statusOptions} />
+            {filtroPeriodo}
             <Btn variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => { setFormP(emptyPagar()); setOpenP(true) }}>
               Adicionar
             </Btn>
@@ -301,6 +371,7 @@ export default function Financeiro() {
                         {c.status !== 'pago' && (
                           <Btn variant="green" size="sm" icon={<Check size={14} />} onClick={() => marcarPago('contasPagar', c)}>Pago</Btn>
                         )}
+                        <Btn variant="ghost" size="sm" icon={<Pencil size={14} />} onClick={() => editarPagar(c)} aria-label="Editar" />
                         <Btn variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => excluirPagar(c)} aria-label="Excluir" />
                       </td>
                     </tr>
@@ -314,13 +385,13 @@ export default function Financeiro() {
       )}
 
 
-      {/* Modal: Adicionar conta a receber */}
-      <Modal open={openR} onClose={() => setOpenR(false)} title="Adicionar conta a receber" icon={<Wallet size={20} color="var(--brand)" />}
-        footer={<><Btn onClick={() => setOpenR(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvarReceber}>Salvar</Btn></>}>
+      {/* Modal: Adicionar/editar conta a receber */}
+      <Modal open={openR} onClose={() => setOpenR(false)} title={formR.id ? 'Editar conta a receber' : 'Adicionar conta a receber'} icon={<Wallet size={20} color="var(--brand)" />}
+        footer={<><Btn onClick={() => setOpenR(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvarReceber}>{formR.id ? 'Salvar alterações' : 'Salvar'}</Btn></>}>
         <Field label="Cliente" required>
           <select value={formR.clientId} onChange={(e) => setR({ clientId: e.target.value })}>
             <option value="">Selecione o cliente</option>
-            {(db.clients || []).map((c) => <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>)}
+            {(db.clients || []).slice().sort((a, b) => (a.nomeFantasia || a.razaoSocial || '').localeCompare(b.nomeFantasia || b.razaoSocial || '', 'pt-BR', { sensitivity: 'base' })).map((c) => <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>)}
           </select>
         </Field>
         <Field label="Descrição" required>
@@ -339,17 +410,19 @@ export default function Financeiro() {
             <input type="date" value={formR.vencimento} onChange={(e) => setR({ vencimento: e.target.value })} />
           </Field>
         </div>
-        <Field label="Prazo (meses)" hint="Gera N parcelas mensais — use para mensalidades ou instalações parceladas">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="number" min="1" max="48" value={formR.prazoMeses} onChange={(e) => setR({ prazoMeses: e.target.value })} style={{ width: 80 }} />
-            <CalendarClock size={15} className="mut" />
-          </div>
-        </Field>
+        {!formR.id && (
+          <Field label="Prazo (meses)" hint="Gera N parcelas mensais — use para mensalidades ou instalações parceladas">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input type="number" min="1" max="48" value={formR.prazoMeses} onChange={(e) => setR({ prazoMeses: e.target.value })} style={{ width: 80 }} />
+              <CalendarClock size={15} className="mut" />
+            </div>
+          </Field>
+        )}
       </Modal>
 
-      {/* Modal: Adicionar conta a pagar */}
-      <Modal open={openP} onClose={() => setOpenP(false)} title="Adicionar conta a pagar" icon={<Receipt size={20} color="var(--brand)" />}
-        footer={<><Btn onClick={() => setOpenP(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvarPagar}>Salvar</Btn></>}>
+      {/* Modal: Adicionar/editar conta a pagar */}
+      <Modal open={openP} onClose={() => setOpenP(false)} title={formP.id ? 'Editar conta a pagar' : 'Adicionar conta a pagar'} icon={<Receipt size={20} color="var(--brand)" />}
+        footer={<><Btn onClick={() => setOpenP(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvarPagar}>{formP.id ? 'Salvar alterações' : 'Salvar'}</Btn></>}>
         <Field label="Descrição" required>
           <input value={formP.descricao} onChange={(e) => setP({ descricao: e.target.value })} placeholder="Ex.: Aluguel do escritório" />
         </Field>

@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Bell, AlertTriangle, Receipt, DollarSign, Wallet, Smartphone,
-  Wrench, Cake, MessageCircle, CheckCircle2, Check,
+  Wrench, Cake, MessageCircle, CheckCircle2, Check, BellRing, SquareKanban,
 } from 'lucide-react'
 import { api, clientName, userName, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
@@ -32,6 +32,7 @@ function alertIcon(tipo) {
     case 'chips':       return <Smartphone {...p} />
     case 'os':          return <Wrench {...p} />
     case 'aniversario': return <Cake {...p} />
+    case 'retorno':     return <BellRing {...p} />
     default:            return <Bell {...p} />
   }
 }
@@ -98,7 +99,19 @@ export default function Notificacoes() {
         desc: `${OS_TIPO[o.tipo] || o.tipo} · técnico ${userName(o.tecnicoId)} · aberta há ${diasAtraso(o.abertaEm)} dias`,
       }))
 
-    // 6) Aniversários próximos (próximos 7 dias) — BAIXA / info (Tarefa 20)
+    // 6) Retorno de leads do funil (data de retorno hoje ou vencida) — ALTA (reunião 04/08)
+    ;(db.clients || [])
+      .filter((c) => c.dataRetorno && c.stage !== 'fechado' && c.stage !== 'perdido' && (daysUntil(c.dataRetorno) || 0) <= 0)
+      .forEach((c) => {
+        const d = daysUntil(c.dataRetorno) || 0
+        arr.push({
+          id: `ret-${c.id}`, tipo: 'retorno', sev: 'alta', clientId: c.id,
+          title: `Retorno agendado — ${clientName(c.id)}`,
+          desc: `Ligar para o cliente (funil de vendas) · combinado para ${fmtDate(c.dataRetorno)}${d < 0 ? ` · ${Math.abs(d)} dia(s) em atraso` : ' · é hoje!'}`,
+        })
+      })
+
+    // 7) Aniversários próximos (próximos 7 dias) — BAIXA / info (Tarefa 20)
     const hoje = todayISO()
     const ano = +hoje.slice(0, 4)
     ;(db.clients || []).forEach((c) => {
@@ -175,6 +188,13 @@ export default function Notificacoes() {
         return <Btn size="sm" icon={<Smartphone size={14} />} onClick={() => navigate('/estoque/chips')}>Ver chips</Btn>
       case 'os':
         return <Btn size="sm" icon={<Wrench size={14} />} onClick={() => navigate(`/os/${a.osId}`)}>Abrir OS</Btn>
+      case 'retorno':
+        return (
+          <>
+            <Btn size="sm" variant="ghost" icon={<SquareKanban size={14} />} onClick={() => navigate('/funil')}>Ver funil</Btn>
+            <Btn size="sm" onClick={() => navigate(`/clientes/${a.clientId}`)}>Ver cliente</Btn>
+          </>
+        )
       case 'aniversario':
         return (
           <>

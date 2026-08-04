@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Pencil, Cake, MapPin, Phone, Mail, FileText, Download, Plus,
   MessageCircle, Wallet, User, ClipboardList, DollarSign, Wrench,
-  AlertTriangle, CheckCircle2, Users2, Globe, History, Boxes, TrendingUp, TrendingDown, Car,
+  AlertTriangle, CheckCircle2, Users2, Globe, History, Boxes, TrendingUp, TrendingDown, Car, Trash2,
 } from 'lucide-react'
 import { api, clientsApi, syncRecorrencia, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
@@ -79,7 +79,8 @@ export default function ClienteDetalhe() {
   const [convOpen, setConvOpen] = useState(false)
   const [convForm, setConvForm] = useState({ canal: 'whatsapp', descricao: '', data: new Date().toISOString().slice(0, 10) })
   const [vendaOpen, setVendaOpen] = useState(false)
-  const [vendaForm, setVendaForm] = useState({ tipo: 'venda', data: new Date().toISOString().slice(0, 10), quantidade: 1, valorUnit: '', prazoMeses: 12, descricao: '' })
+  const [vendaForm, setVendaForm] = useState({ tipo: 'venda', data: new Date().toISOString().slice(0, 10), dataFaturamento: '', vendedorId: '', quantidade: 1, valorUnit: '', prazoMeses: 12, descricao: '' })
+  const [delOpen, setDelOpen] = useState(false)
 
   // Coleções filtradas pelo cliente
   const docs = useMemo(
@@ -209,6 +210,8 @@ export default function ClienteDetalhe() {
       id: uid('hv'),
       tipo: vendaForm.tipo,
       data: vendaForm.data,
+      dataFaturamento: vendaForm.dataFaturamento || '',
+      vendedorId: vendaForm.vendedorId || '',
       quantidade: qtd,
       valorUnit: vUnit,
       valorMensal: qtd * vUnit,
@@ -221,12 +224,34 @@ export default function ClienteDetalhe() {
       logAudit(user.id, 'adicionar', 'venda', `${isVenda ? 'Venda' : 'Cancelamento'} registrada — ${nome}`)
       toast('Registro adicionado ao histórico')
       setVendaOpen(false)
-      setVendaForm({ tipo: 'venda', data: new Date().toISOString().slice(0, 10), quantidade: 1, valorUnit: '', prazoMeses: 12, descricao: '' })
+      setVendaForm({ tipo: 'venda', data: new Date().toISOString().slice(0, 10), dataFaturamento: '', vendedorId: '', quantidade: 1, valorUnit: '', prazoMeses: 12, descricao: '' })
       refetch()
     } catch (e) {
       toast('Erro: ' + e.message, 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const excluirVenda = async (registro) => {
+    try {
+      await clientsApi.update(cliente.id, { historicoVendas: (cliente.historicoVendas || []).filter((h) => h.id !== registro.id) })
+      logAudit(user.id, 'excluir', 'venda', `Registro removido do histórico — ${nome}`)
+      toast('Registro removido do histórico')
+      refetch()
+    } catch (e) {
+      toast('Erro: ' + e.message, 'error')
+    }
+  }
+
+  const excluirCliente = async () => {
+    try {
+      await clientsApi.remove(cliente.id)
+      logAudit(user.id, 'excluir', 'cliente', `Excluiu ${nome}`)
+      toast('Cliente excluído')
+      navigate('/clientes')
+    } catch (e) {
+      toast('Erro ao excluir: ' + e.message, 'error')
     }
   }
 
@@ -238,6 +263,7 @@ export default function ClienteDetalhe() {
       >
         <Btn icon={<ArrowLeft size={16} />} onClick={() => navigate('/clientes')}>Voltar</Btn>
         <Btn variant="primary" icon={<Pencil size={16} />} onClick={abrirEdicao}>Editar</Btn>
+        <Btn variant="danger" icon={<Trash2 size={16} />} onClick={() => setDelOpen(true)}>Excluir</Btn>
       </PageHead>
 
       {/* Cartão de cabeçalho do cliente */}
@@ -291,6 +317,7 @@ export default function ClienteDetalhe() {
                 <Row label={cliente.tipo === 'PJ' ? 'CNPJ' : 'CPF'}>{maskDoc(cliente.cpfCnpj)}</Row>
                 <Row label="Inscrição estadual">{cliente.ie || '—'}</Row>
                 <Row label="Sócio">{cliente.socioNome || '—'}{cliente.socioCpf ? ` · ${maskDoc(cliente.socioCpf)}` : ''}</Row>
+                <Row label="Data de nascimento"><span className="flex gap-6"><Cake size={13} className="mut" />{fmtDate(cliente.dataNascimento)}</span></Row>
                 <Row label="Celular / WhatsApp"><span className="flex gap-6"><Phone size={13} className="mut" />{fone(cliente.celularDdd, cliente.celularNum) || '—'}</span></Row>
                 <Row label="Telefone fixo"><span className="flex gap-6"><Phone size={13} className="mut" />{fone(cliente.telefoneFixoDdd, cliente.telefoneFixoNum) || '—'}</span></Row>
                 <Row label="Site"><span className="flex gap-6"><Globe size={13} className="mut" />{cliente.site || '—'}</span></Row>
@@ -441,21 +468,26 @@ export default function ClienteDetalhe() {
           <div className="table-wrap">
             <table className="tbl">
               <thead>
-                <tr><th>Data</th><th>Tipo</th><th className="right">Equip.</th><th className="right">Valor unit.</th><th className="right">Mensalidade</th><th>Descrição</th></tr>
+                <tr><th>Data</th><th>Faturamento</th><th>Tipo</th><th>Vendedor</th><th className="right">Equip.</th><th className="right">Valor unit.</th><th className="right">Mensalidade</th><th>Descrição</th><th className="right">Ações</th></tr>
               </thead>
               <tbody>
                 {historico.map((h) => (
                   <tr key={h.id}>
                     <td>{fmtDate(h.data)}</td>
+                    <td>{fmtDate(h.dataFaturamento)}</td>
                     <td>
                       {h.tipo === 'cancelamento'
                         ? <Badge tone="red"><TrendingDown size={12} /> Cancelamento</Badge>
                         : <Badge tone="green"><TrendingUp size={12} /> Venda</Badge>}
                     </td>
+                    <td>{h.vendedorId ? userName(h.vendedorId) : '—'}</td>
                     <td className="right mono">{h.quantidade}</td>
                     <td className="right mono">{BRL(h.valorUnit)}</td>
                     <td className="right mono bold">{BRL(h.valorMensal)}</td>
                     <td className="mut">{h.descricao}</td>
+                    <td className="right">
+                      <Btn size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => excluirVenda(h)} title="Excluir registro" />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -664,6 +696,17 @@ export default function ClienteDetalhe() {
           <Field label="Data" required>
             <input type="date" value={vendaForm.data} onChange={(e) => setVendaForm((f) => ({ ...f, data: e.target.value }))} />
           </Field>
+          <Field label="Data de faturamento" hint="Quando a venda foi/será faturada">
+            <input type="date" value={vendaForm.dataFaturamento} onChange={(e) => setVendaForm((f) => ({ ...f, dataFaturamento: e.target.value }))} />
+          </Field>
+        </div>
+        <div className="form-row">
+          <Field label="Vendedor" hint="Quem fez a venda">
+            <select value={vendaForm.vendedorId} onChange={(e) => setVendaForm((f) => ({ ...f, vendedorId: e.target.value }))}>
+              <option value="">Selecione</option>
+              {(db.users || []).filter((u) => u.role === 'vendedor').sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR')).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+          </Field>
           <Field label="Quantidade de equipamentos" required>
             <input type="number" step="1" min="1" value={vendaForm.quantidade} onChange={(e) => setVendaForm((f) => ({ ...f, quantidade: e.target.value }))} />
           </Field>
@@ -681,6 +724,17 @@ export default function ClienteDetalhe() {
         </Field>
         <div className="mut" style={{ fontSize: 12, marginTop: 4 }}>
           Mensalidade do registro: <span className="bold mono">{BRL((Number(vendaForm.quantidade) || 0) * (Number(vendaForm.valorUnit) || 0))}</span>/mês
+        </div>
+      </Modal>
+
+      {/* ---------------- MODAL: Excluir cliente ---------------- */}
+      <Modal
+        open={delOpen} onClose={() => setDelOpen(false)}
+        title="Excluir cliente" icon={<Trash2 size={20} color="var(--red)" />}
+        footer={<><Btn onClick={() => setDelOpen(false)}>Cancelar</Btn><Btn variant="danger" onClick={excluirCliente}>Excluir</Btn></>}
+      >
+        <div className="soft">
+          Excluir o cliente <b>{nome}</b>? Contatos, histórico e vínculos deste cadastro serão removidos.
         </div>
       </Modal>
     </>

@@ -51,17 +51,20 @@ export default function App() {
       <Route path="/fornecedores/:id" element={<Protected module="fornecedores"><FornecedorDetalhe /></Protected>} />
       <Route path="/funil" element={<Protected module="funil"><Funil /></Protected>} />
       <Route path="/contratos" element={<Protected module="contratos"><Contratos /></Protected>} />
-      <Route path="/comissoes" element={<Protected module="comissoes"><Comissoes /></Protected>} />
+      <Route path="/comissoes" element={<Navigate to="/comissoes/vendedores" replace />} />
+      <Route path="/comissoes/:tipo" element={<Protected module="comissoes"><Comissoes /></Protected>} />
       <Route path="/os" element={<Protected module="os"><OrdensServico /></Protected>} />
       <Route path="/os/:id" element={<Protected module="os"><OrdemDetalhe /></Protected>} />
       <Route path="/estoque" element={<Navigate to="/estoque/equipamentos" replace />} />
       <Route path="/estoque/:tab" element={<Protected module="estoque"><Estoque /></Protected>} />
-      <Route path="/financeiro" element={<Protected module="financeiro"><Financeiro /></Protected>} />
+      <Route path="/financeiro" element={<Navigate to="/financeiro/receber" replace />} />
+      <Route path="/financeiro/:tab" element={<Protected module="financeiro"><Financeiro /></Protected>} />
       <Route path="/boletos" element={<Protected module="boletos"><Boletos /></Protected>} />
       <Route path="/contabilidade" element={<Protected module="contabilidade"><Contabilidade /></Protected>} />
       <Route path="/produtos" element={<Protected module="produtos"><Produtos /></Protected>} />
       <Route path="/planos" element={<Protected module="planos"><Planos /></Protected>} />
-      <Route path="/relatorios" element={<Protected module="relatorios"><Relatorios /></Protected>} />
+      <Route path="/relatorios" element={<Navigate to="/relatorios/financeiro" replace />} />
+      <Route path="/relatorios/:tab" element={<Protected module="relatorios"><Relatorios /></Protected>} />
       <Route path="/equipe" element={<Protected module="equipe"><Equipe /></Protected>} />
       <Route path="/notificacoes" element={<Protected module="notificacoes"><Notificacoes /></Protected>} />
       <Route path="/auditoria" element={<Protected module="auditoria"><Auditoria /></Protected>} />

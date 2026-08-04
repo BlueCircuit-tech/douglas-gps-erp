@@ -19,7 +19,7 @@ export const emptyPessoa = (kind = 'cliente') => ({
   ...(kind === 'cliente'
     ? {
         emailFinanceiro: '', whatsappFinanceiroDdd: '', whatsappFinanceiroNum: '',
-        socioNome: '', socioCpf: '',
+        socioNome: '', socioCpf: '', dataNascimento: '',
         stage: 'novo', planoId: '', socioId: '',
         valorMensal: 79.9, valorInstalacao: 150, quantidadeEquipamentos: 1, prazoMeses: 12,
         criadoEm: '', dataFaturamento: '', dataAtivacao: '', dataCancelamento: '',
@@ -40,7 +40,7 @@ export const fromPessoa = (c, kind = 'cliente') => ({
   ...(kind === 'cliente'
     ? {
         emailFinanceiro: c.emailFinanceiro || '', whatsappFinanceiroDdd: c.whatsappFinanceiroDdd || '', whatsappFinanceiroNum: c.whatsappFinanceiroNum || '',
-        socioNome: c.socioNome || '', socioCpf: c.socioCpf || '',
+        socioNome: c.socioNome || '', socioCpf: c.socioCpf || '', dataNascimento: c.dataNascimento || '',
         planoId: c.planoId || '', socioId: c.socioId || '',
         valorMensal: c.valorMensal ?? 0, valorInstalacao: c.valorInstalacao ?? 0,
         quantidadeEquipamentos: c.quantidadeEquipamentos ?? 0, prazoMeses: c.prazoMeses ?? 12,
@@ -131,6 +131,14 @@ export function PessoaForm({ kind = 'cliente', form, setForm, db }) {
           <Field label="CPF do sócio">
             <input value={form.socioCpf} onChange={(e) => set({ socioCpf: e.target.value })} placeholder="Somente números" />
           </Field>
+        </div>
+      )}
+      {isCliente && (
+        <div className="form-row">
+          <Field label="Data de nascimento" hint={form.tipo === 'PJ' ? 'Nascimento do sócio/responsável' : undefined}>
+            <input type="date" value={form.dataNascimento} onChange={(e) => set({ dataNascimento: e.target.value })} />
+          </Field>
+          <div />
         </div>
       )}
 

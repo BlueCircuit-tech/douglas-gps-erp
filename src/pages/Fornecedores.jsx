@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Truck, Search, Phone } from 'lucide-react'
+import { Truck, Search, Phone, Pencil, Trash2 } from 'lucide-react'
 import { fornecedoresApi, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -8,7 +8,7 @@ import { maskDoc, fone, uid } from '../lib/format.js'
 import {
   PageHead, Card, Btn, Badge, Avatar, Modal, EmptyState, Segmented, useToast, StatusBadge,
 } from '../components/ui.jsx'
-import { PessoaForm, emptyPessoa } from '../components/PessoaForm.jsx'
+import { PessoaForm, emptyPessoa, fromPessoa } from '../components/PessoaForm.jsx'
 
 export default function Fornecedores() {
   const { db, loading, refetch } = useCollections(['fornecedores'])
@@ -20,6 +20,9 @@ export default function Fornecedores() {
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState(() => emptyPessoa('fornecedor'))
+  const [editId, setEditId] = useState(null)      // fornecedor em edição (modal)
+  const [editForm, setEditForm] = useState(null)
+  const [delItem, setDelItem] = useState(null)    // fornecedor aguardando confirmação de exclusão
 
   const list = useMemo(() => {
     return (db.fornecedores || []).filter((c) => {
@@ -27,7 +30,7 @@ export default function Fornecedores() {
       if (filter === 'inativos' && c.ativo) return false
       const txt = `${c.razaoSocial} ${c.nomeFantasia} ${c.cpfCnpj}`.toLowerCase()
       return txt.includes(q.toLowerCase())
-    })
+    }).sort((a, b) => (a.nomeFantasia || a.razaoSocial || '').localeCompare(b.nomeFantasia || b.razaoSocial || '', 'pt-BR', { sensitivity: 'base' }))
   }, [db, q, filter])
 
   const salvar = async () => {
@@ -45,6 +48,38 @@ export default function Fornecedores() {
       toast('Erro: ' + e.message, 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Edição rápida direto da lista (mesmo formulário do cadastro).
+  const abrirEdicao = (e, c) => { e.stopPropagation(); setEditForm(fromPessoa(c, 'fornecedor')); setEditId(c.id) }
+
+  const salvarEdicao = async () => {
+    if (!editForm.razaoSocial.trim()) { toast('Informe o nome / razão social', 'error'); return }
+    setSaving(true)
+    try {
+      await fornecedoresApi.update(editId, { ...editForm })
+      logAudit(user.id, 'editar', 'fornecedor', `Editou ${editForm.nomeFantasia || editForm.razaoSocial}`)
+      toast('Fornecedor atualizado com sucesso')
+      setEditId(null)
+      refetch()
+    } catch (e) {
+      toast('Erro ao salvar: ' + e.message, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const excluirFornecedor = async () => {
+    if (!delItem) return
+    try {
+      await fornecedoresApi.remove(delItem.id)
+      logAudit(user.id, 'excluir', 'fornecedor', `Excluiu ${delItem.nomeFantasia || delItem.razaoSocial}`)
+      toast('Fornecedor excluído')
+      setDelItem(null)
+      refetch()
+    } catch (e) {
+      toast('Erro ao excluir: ' + e.message, 'error')
     }
   }
 
@@ -74,7 +109,7 @@ export default function Fornecedores() {
           <table className="tbl">
             <thead>
               <tr>
-                <th>Fornecedor</th><th>Tipo</th><th>Contato</th><th>Status</th>
+                <th>Fornecedor</th><th>Tipo</th><th>Contato</th><th>Status</th><th className="right">Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -94,6 +129,12 @@ export default function Fornecedores() {
                     <div className="flex gap-6 mut" style={{ fontSize: 12.5 }}><Phone size={13} /> {fone(c.celularDdd, c.celularNum) || '—'}</div>
                   </td>
                   <td><StatusBadge status={c.ativo ? 'ativo' : 'inativo'} /></td>
+                  <td className="right nowrap">
+                    <div className="flex gap-6" style={{ justifyContent: 'flex-end' }}>
+                      <Btn size="sm" icon={<Pencil size={13} />} onClick={(e) => abrirEdicao(e, c)}>Editar</Btn>
+                      <Btn size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={(e) => { e.stopPropagation(); setDelItem(c) }} title="Excluir" />
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -106,6 +147,24 @@ export default function Fornecedores() {
       <Modal open={open} onClose={() => setOpen(false)} size="lg" title="Cadastro de Fornecedor" icon={<Truck size={20} color="var(--brand)" />}
         footer={<><Btn onClick={() => setOpen(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvar} disabled={saving}>{saving ? 'Salvando...' : 'Salvar fornecedor'}</Btn></>}>
         <PessoaForm kind="fornecedor" form={form} setForm={setForm} db={db} />
+      </Modal>
+
+      {/* Modal: editar fornecedor direto da lista */}
+      {editForm && (
+        <Modal open={!!editId} onClose={() => setEditId(null)} size="lg" title="Editar fornecedor" icon={<Pencil size={20} color="var(--brand)" />}
+          footer={<><Btn onClick={() => setEditId(null)}>Cancelar</Btn><Btn variant="primary" onClick={salvarEdicao} disabled={saving}>{saving ? 'Salvando...' : 'Salvar alterações'}</Btn></>}>
+          <PessoaForm kind="fornecedor" form={editForm} setForm={setEditForm} db={db} />
+        </Modal>
+      )}
+
+      {/* Modal: confirmar exclusão */}
+      <Modal open={!!delItem} onClose={() => setDelItem(null)} title="Excluir fornecedor" icon={<Trash2 size={20} color="var(--red)" />}
+        footer={<><Btn onClick={() => setDelItem(null)}>Cancelar</Btn><Btn variant="danger" onClick={excluirFornecedor}>Excluir</Btn></>}>
+        {delItem && (
+          <div className="soft">
+            Excluir o fornecedor <b>{delItem.nomeFantasia || delItem.razaoSocial}</b>? Contatos e endereço deste cadastro serão removidos.
+          </div>
+        )}
       </Modal>
     </>
   )

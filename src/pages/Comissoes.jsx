@@ -1,6 +1,6 @@
-import { useState, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Coins, Plus, Check, AlertTriangle, DollarSign, CheckCircle2, Wallet, Users, Repeat } from 'lucide-react'
+import { useState, useMemo, useEffect } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Coins, Plus, Check, AlertTriangle, DollarSign, CheckCircle2, Wallet, Users, Repeat, Pencil, Trash2, CalendarRange } from 'lucide-react'
 import { api, userName, clientName, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -34,7 +34,12 @@ export const valorComissao = (c) => {
   return totalFixo(c) + (Number(c.valorRecorrente) || 0)
 }
 
+// Rota /comissoes/:tipo ↔ tipo interno (menu separado por função).
+const PARAM_TIPO = { vendedores: 'vendedor', tecnicos: 'tecnico', ambos: 'ambos' }
+const TIPO_PARAM = { vendedor: 'vendedores', tecnico: 'tecnicos', ambos: 'ambos' }
+
 const emptyForm = (tipo) => ({
+  id: null,
   tipo: tipo || 'vendedor',
   pessoaId: '',
   clientId: '',
@@ -51,29 +56,53 @@ export default function Comissoes() {
   const toast = useToast()
   const navigate = useNavigate()
 
-  const [tipo, setTipo] = useState('vendedor')
+  const { tipo: tipoParam } = useParams()
+  const [tipo, setTipo] = useState(PARAM_TIPO[tipoParam] || 'vendedor')
   const [pessoaFilter, setPessoaFilter] = useState('todas')
+  const [dataIni, setDataIni] = useState('')
+  const [dataFim, setDataFim] = useState('')
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [delItem, setDelItem] = useState(null)
+
+  // Menu lateral separado (Vendedores / Técnicos) → sincroniza com a rota.
+  useEffect(() => {
+    const t = PARAM_TIPO[tipoParam]
+    if (t && t !== tipo) { setTipo(t); setPessoaFilter('todas') }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipoParam])
+
+  const mudarTipo = (v) => {
+    setTipo(v)
+    setPessoaFilter('todas')
+    navigate(`/comissoes/${TIPO_PARAM[v] || 'vendedores'}`)
+  }
 
   const isTecnico = tipo === 'tecnico'
   const isAmb = tipo === 'ambos'
 
   const pessoasDoTipo = useMemo(
-    () => (db.users || []).filter((u) => isAmb || u.role === roleByTipo(tipo)),
+    () => (db.users || []).filter((u) => isAmb || u.role === roleByTipo(tipo))
+      .slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR')),
     [db, tipo, isAmb],
   )
+  // Filtros: tipo (rota), pessoa e período (data inicial/final).
   const doTipo = useMemo(
-    () => (db.comissoes || []).filter((c) => isAmb || c.tipo === tipo),
-    [db, isAmb],
+    () => (db.comissoes || []).filter((c) => {
+      if (!isAmb && c.tipo !== tipo) return false
+      if (pessoaFilter !== 'todas' && c.pessoaId !== pessoaFilter) return false
+      const d = String(c.data || '').slice(0, 10)
+      if (dataIni && d < dataIni) return false
+      if (dataFim && d > dataFim) return false
+      return true
+    }),
+    [db, isAmb, tipo, pessoaFilter, dataIni, dataFim],
   )
   const lista = useMemo(() => {
-    return doTipo
-      .filter((c) => pessoaFilter === 'todas' || c.pessoaId === pessoaFilter)
-      .slice()
-      .sort((a, b) => String(b.data).localeCompare(String(a.data)))
-  }, [doTipo, pessoaFilter])
+    return doTipo.slice().sort((a, b) => String(b.data).localeCompare(String(a.data)))
+  }, [doTipo])
 
+  // KPIs respeitam os filtros aplicados (pessoa + período).
   const kpis = useMemo(() => {
     const pendente = doTipo.filter((c) => c.status === 'pendente').reduce((s, c) => s + valorComissao(c), 0)
     const pago = doTipo.filter((c) => c.status === 'paga').reduce((s, c) => s + valorComissao(c), 0)
@@ -82,15 +111,42 @@ export default function Comissoes() {
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
   const pessoasModal = (db.users || []).filter((u) => u.role === roleByTipo(form.tipo))
+    .slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR'))
   const pessoaSel = (db.users || []).find((u) => u.id === form.pessoaId)
 
-  const clientes = db.clients || []
+  const clientes = (db.clients || []).slice()
+    .sort((a, b) => (a.nomeFantasia || a.razaoSocial || '').localeCompare(b.nomeFantasia || b.razaoSocial || '', 'pt-BR', { sensitivity: 'base' }))
   const equipamentos = db.equipamentos || []
   const equipSerial = (id) => equipamentos.find((e) => e.id === id)?.serial || '—'
 
-  const abrirModal = () => { setForm(emptyForm(tipo)); setOpen(true) }
+  const abrirModal = () => { setForm(emptyForm(isAmb ? 'vendedor' : tipo)); setOpen(true) }
 
-  const onTipoModal = (v) => setForm(() => emptyForm(v))
+  // Edição de comissão existente (pré-preenche o modal).
+  const abrirEdicao = (c) => {
+    setForm({
+      id: c.id,
+      tipo: c.tipo,
+      pessoaId: c.pessoaId || '',
+      clientId: c.clientId || '',
+      quantidadeEquipamentos: String(c.quantidadeEquipamentos ?? 1),
+      valorFixo: c.valorFixo != null ? String(c.valorFixo) : '',
+      percentual: c.percentual != null ? String(c.percentual) : '',
+      baseRecorrente: c.baseRecorrente != null ? String(c.baseRecorrente) : '',
+      obs: c.obs || '',
+      tipoServico: c.tipoServico || 'instalacao',
+      valorServico: c.valorServico != null ? String(c.valorServico) : '',
+      placa: c.placa || '',
+      equipamentoId: c.equipamentoId || '',
+      km: c.km == null ? '' : String(c.km),
+      valorKm: c.valorKm != null ? String(c.valorKm) : '',
+      kmManual: !!c.kmManual,
+      pedagio: c.pedagio != null ? String(c.pedagio) : '',
+      extras: c.extras != null ? String(c.extras) : '',
+    })
+    setOpen(true)
+  }
+
+  const onTipoModal = (v) => setForm((f) => ({ ...emptyForm(v), id: f.id }))
 
   // Ao escolher a pessoa, pré-preenche os valores padrão cadastrados na Equipe.
   const onPessoa = (pessoaId) => {
@@ -120,13 +176,12 @@ export default function Comissoes() {
     if (!form.pessoaId) { toast('Selecione a pessoa', 'error'); return }
     if (!form.clientId) { toast('Selecione o cliente', 'error'); return }
 
+    const isEdit = !!form.id
     const nova = {
-      id: uid('co'),
       tipo: form.tipo,
       pessoaId: form.pessoaId,
       clientId: form.clientId,
-      data: todayISO(),
-      status: 'pendente',
+      ...(isEdit ? {} : { id: uid('co'), data: todayISO(), status: 'pendente' }),
     }
 
     if (form.tipo === 'vendedor') {
@@ -164,13 +219,30 @@ export default function Comissoes() {
     }
 
     try {
-      await api.comissoes.insert(nova)
-      logAudit(user.id, 'criar', 'comissão', `Comissão (${form.tipo}) de ${userName(form.pessoaId)} — ${BRL(valorComissao(nova))}`)
-      toast('Comissão adicionada')
+      if (isEdit) {
+        await api.comissoes.update(form.id, nova)
+        logAudit(user.id, 'editar', 'comissão', `Comissão (${form.tipo}) de ${userName(form.pessoaId)} — ${BRL(valorComissao(nova))}`)
+        toast('Comissão atualizada')
+      } else {
+        await api.comissoes.insert(nova)
+        logAudit(user.id, 'criar', 'comissão', `Comissão (${form.tipo}) de ${userName(form.pessoaId)} — ${BRL(valorComissao(nova))}`)
+        toast('Comissão adicionada')
+      }
       setOpen(false)
       setForm(emptyForm(tipo))
-      setTipo(form.tipo)
-      setPessoaFilter('todas')
+      refetch()
+    } catch (e) {
+      toast('Erro: ' + e.message, 'error')
+    }
+  }
+
+  const excluir = async () => {
+    if (!delItem) return
+    try {
+      await api.comissoes.remove(delItem.id)
+      logAudit(user.id, 'excluir', 'comissão', `Comissão de ${userName(delItem.pessoaId)} excluída — ${BRL(valorComissao(delItem))}`)
+      toast('Comissão excluída')
+      setDelItem(null)
       refetch()
     } catch (e) {
       toast('Erro: ' + e.message, 'error')
@@ -209,16 +281,27 @@ export default function Comissoes() {
         <div className="card-head">
           <Segmented
             value={tipo}
-            onChange={(v) => { setTipo(v); setPessoaFilter('todas') }}
+            onChange={mudarTipo}
             options={[{ value: 'vendedor', label: 'Vendedores' }, { value: 'tecnico', label: 'Técnicos' }, { value: 'ambos', label: 'Ambos' }]}
           />
           <div className="spacer" />
-          <Field label="">
-            <select value={pessoaFilter} onChange={(e) => setPessoaFilter(e.target.value)} style={{ minWidth: 200 }}>
-              <option value="todas">Todas as pessoas</option>
-              {pessoasDoTipo.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </Field>
+          <div className="flex gap-8 wrap" style={{ alignItems: 'flex-end' }}>
+            <Field label="Pessoa">
+              <select value={pessoaFilter} onChange={(e) => setPessoaFilter(e.target.value)} style={{ minWidth: 180 }}>
+                <option value="todas">Todas as pessoas</option>
+                {pessoasDoTipo.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </Field>
+            <Field label="De">
+              <input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} />
+            </Field>
+            <Field label="Até">
+              <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} />
+            </Field>
+            {(dataIni || dataFim) && (
+              <Btn size="sm" icon={<CalendarRange size={14} />} onClick={() => { setDataIni(''); setDataFim('') }}>Limpar período</Btn>
+            )}
+          </div>
         </div>
 
         <div className="table-wrap">
@@ -316,14 +399,18 @@ export default function Comissoes() {
                   )}
                   <td>{fmtDate(c.data)}</td>
                   <td><StatusBadge status={c.status} /></td>
-                  <td className="right">
-                    {c.status === 'pendente' ? (
-                      <Btn size="sm" variant="green" icon={<Check size={14} />} onClick={() => marcarPaga(c)}>
-                        Marcar como paga
-                      </Btn>
-                    ) : (
-                      <Badge tone="green" dot>Paga</Badge>
-                    )}
+                  <td className="right nowrap">
+                    <div className="flex gap-6" style={{ justifyContent: 'flex-end' }}>
+                      {c.status === 'pendente' ? (
+                        <Btn size="sm" variant="green" icon={<Check size={14} />} onClick={() => marcarPaga(c)}>
+                          Paga
+                        </Btn>
+                      ) : (
+                        <Badge tone="green" dot>Paga</Badge>
+                      )}
+                      <Btn size="sm" icon={<Pencil size={13} />} onClick={() => abrirEdicao(c)} title="Editar" />
+                      <Btn size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => setDelItem(c)} title="Excluir" />
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -342,9 +429,9 @@ export default function Comissoes() {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Adicionar comissão"
+        title={form.id ? 'Editar comissão' : 'Adicionar comissão'}
         icon={<Coins size={20} color="var(--brand)" />}
-        footer={<><Btn onClick={() => setOpen(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvar}>Salvar comissão</Btn></>}
+        footer={<><Btn onClick={() => setOpen(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvar}>{form.id ? 'Salvar alterações' : 'Salvar comissão'}</Btn></>}
       >
         <Field label="Tipo de comissão">
           <Segmented
@@ -456,6 +543,21 @@ export default function Comissoes() {
           </span>
           <span className="bold mono" style={{ fontSize: 18 }}>{BRL(previa)}</span>
         </div>
+      </Modal>
+
+      {/* Modal: confirmar exclusão */}
+      <Modal
+        open={!!delItem}
+        onClose={() => setDelItem(null)}
+        title="Excluir comissão"
+        icon={<Trash2 size={20} color="var(--red)" />}
+        footer={<><Btn onClick={() => setDelItem(null)}>Cancelar</Btn><Btn variant="danger" onClick={excluir}>Excluir</Btn></>}
+      >
+        {delItem && (
+          <div className="soft">
+            Excluir a comissão de <b>{userName(delItem.pessoaId)}</b> ({clientName(delItem.clientId)}) no valor de <b className="mono">{BRL(valorComissao(delItem))}</b>?
+          </div>
+        )}
       </Modal>
     </>
   )

@@ -66,6 +66,9 @@ export default function Estoque() {
 
   // Vínculo chip ↔ equipamento. { kind: 'chip'|'equip', item }
   const [vinculo, setVinculo] = useState(null)
+  const [vq, setVq] = useState('') // busca dentro do modal de vínculo
+
+  useEffect(() => { setVq('') }, [vinculo])
 
   const equipFileRef = useRef(null)
   const chipFileRef = useRef(null)
@@ -228,12 +231,21 @@ export default function Estoque() {
   const chipById = (id) => chips.find((c) => c.id === id)
   const equipById = (id) => equipamentos.find((e) => e.id === id)
 
-  // Alvos disponíveis para o modal de vínculo.
+  // Alvos disponíveis para o modal de vínculo (com busca — há muitos chips no estoque).
   const alvosVinculo = useMemo(() => {
     if (!vinculo) return []
-    if (vinculo.kind === 'chip') return equipamentos.filter((e) => e.status !== 'manutencao' && !e.chipId)
-    return chips.filter((c) => c.status !== 'manutencao' && c.status !== 'cancelado' && !c.equipamentoId)
-  }, [vinculo, equipamentos, chips])
+    const term = vq.trim().toLowerCase()
+    const base = vinculo.kind === 'chip'
+      ? equipamentos.filter((e) => e.status !== 'manutencao' && !e.chipId)
+      : chips.filter((c) => c.status !== 'manutencao' && c.status !== 'cancelado' && !c.equipamentoId)
+    if (!term) return base
+    return base.filter((x) => {
+      const txt = vinculo.kind === 'chip'
+        ? `${x.modelo} ${x.serial} ${x.tipo}`
+        : `${x.iccid} ${x.linha} ${x.operadora}`
+      return txt.toLowerCase().includes(term)
+    })
+  }, [vinculo, equipamentos, chips, vq])
 
   const confirmarVinculo = async (alvo) => {
     if (!vinculo) return
@@ -647,6 +659,17 @@ export default function Estoque() {
                 ? <>Selecione o <b>equipamento disponível</b> para o chip <b className="mono">{vinculo.item.iccid}</b> ({vinculo.item.operadora}).</>
                 : <>Selecione o <b>chip disponível</b> para o equipamento <b className="mono">{vinculo.item.serial}</b> ({vinculo.item.modelo}).</>}
             </div>
+            <div className="flex gap-8" style={{ alignItems: 'center', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 9, padding: '8px 12px', marginBottom: 12 }}>
+              <Search size={15} className="mut" />
+              <input
+                autoFocus
+                value={vq}
+                onChange={(e) => setVq(e.target.value)}
+                placeholder={vinculo.kind === 'chip' ? 'Buscar por modelo ou nº de série...' : 'Buscar por ICCID, linha ou operadora...'}
+                style={{ border: 'none', background: 'transparent', outline: 'none', flex: 1 }}
+              />
+              {vq && <span className="mut" style={{ fontSize: 12 }}>{alvosVinculo.length} resultado(s)</span>}
+            </div>
             <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}>
               <table className="tbl">
                 <thead>
@@ -680,7 +703,7 @@ export default function Estoque() {
                 </tbody>
               </table>
               {!alvosVinculo.length && (
-                <EmptyState icon={<Boxes size={36} />} title="Nada disponível para vincular" sub={vinculo.kind === 'chip' ? 'Não há equipamentos disponíveis sem chip.' : 'Não há chips disponíveis sem equipamento.'} />
+                <EmptyState icon={<Boxes size={36} />} title="Nada disponível para vincular" sub={vq ? 'Nenhum item corresponde à busca.' : (vinculo.kind === 'chip' ? 'Não há equipamentos disponíveis sem chip.' : 'Não há chips disponíveis sem equipamento.')} />
               )}
             </div>
           </>

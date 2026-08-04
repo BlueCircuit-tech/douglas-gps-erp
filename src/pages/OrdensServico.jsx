@@ -35,10 +35,10 @@ const checklistFor = (tipo) => {
   ]
 }
 
-const emptyForm = () => ({ clientId: '', tecnicoId: '', tipo: 'instalacao', veiculo: '', endereco: '', enderecoTecnico: '', observacoes: '' })
+const emptyForm = () => ({ clientId: '', tecnicoId: '', tipo: 'instalacao', veiculo: '', placa: '', equipamentoId: '', endereco: '', enderecoTecnico: '', observacoes: '' })
 
 export default function OrdensServico() {
-  const { db, loading, refetch } = useCollections(['ordens', 'clients', 'users'])
+  const { db, loading, refetch } = useCollections(['ordens', 'clients', 'users', 'equipamentos'])
   const { user } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
@@ -48,8 +48,10 @@ export default function OrdensServico() {
   const [form, setForm] = useState(emptyForm)
 
   const tecnicos = (db.users || []).filter((u) => u.role === 'tecnico')
+  const equipamentos = (db.equipamentos || []).slice().sort((a, b) => (a.serial || '').localeCompare(b.serial || '', 'pt-BR'))
   const list = useMemo(() => (db.ordens || []).filter((o) => {
     if (filter === 'abertas') return o.status === 'aberta' || o.status === 'em_andamento'
+    if (filter === 'tecnica') return o.status === 'concluida_tecnica'
     if (filter === 'concluidas') return o.status === 'concluida'
     return true
   }), [db, filter])
@@ -68,7 +70,8 @@ export default function OrdensServico() {
     if (!form.clientId || !form.tecnicoId) { toast('Selecione cliente e técnico', 'error'); return }
     const numero = 1000 + (db.ordens || []).length + 1
     const os = {
-      ...form, id: uid('os'), numero, status: 'aberta', km: null, equipamentoId: null,
+      ...form, id: uid('os'), numero, status: 'aberta', km: null,
+      placa: form.placa.trim().toUpperCase(), equipamentoId: form.equipamentoId || null,
       checklist: checklistFor(form.tipo), abertaEm: new Date().toISOString().slice(0, 10), concluidaEm: null,
     }
     setSaving(true)
@@ -96,15 +99,17 @@ export default function OrdensServico() {
       <Card>
         <div className="card-head">
           <Segmented value={filter} onChange={setFilter} options={[
-            { value: 'todas', label: 'Todas' }, { value: 'abertas', label: 'Em aberto' }, { value: 'concluidas', label: 'Concluídas' },
+            { value: 'todas', label: 'Todas' }, { value: 'abertas', label: 'Em aberto' },
+            { value: 'tecnica', label: 'Concl. técnica' }, { value: 'concluidas', label: 'Concluídas' },
           ]} />
         </div>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>OS</th><th>Cliente</th><th>Tipo</th><th>Técnico</th><th>Veículo</th><th>Abertura</th><th>Status</th></tr></thead>
+            <thead><tr><th>OS</th><th>Cliente</th><th>Tipo</th><th>Técnico</th><th>Veículo</th><th>Placa</th><th>Nº equipamento</th><th>Abertura</th><th>Status</th></tr></thead>
             <tbody>
               {list.map((o) => {
                 const T = OS_TIPOS[o.tipo]
+                const eq = equipamentos.find((e) => e.id === o.equipamentoId)
                 return (
                   <tr key={o.id} className="clickable" onClick={() => navigate(`/os/${o.id}`)}>
                     <td className="bold mono">#{o.numero}</td>
@@ -112,6 +117,8 @@ export default function OrdensServico() {
                     <td><Badge tone={T.tone}><T.icon size={12} /> {T.label}</Badge></td>
                     <td>{userName(o.tecnicoId)}</td>
                     <td className="mut">{o.veiculo || '—'}</td>
+                    <td className="mono">{o.placa || '—'}</td>
+                    <td className="mono">{eq ? eq.serial : '—'}</td>
                     <td>{fmtDate(o.abertaEm)}</td>
                     <td><StatusBadge status={o.status} /></td>
                   </tr>
@@ -139,7 +146,7 @@ export default function OrdensServico() {
           <Field label="Cliente" required>
             <select value={form.clientId} onChange={(e) => onCliente(e.target.value)}>
               <option value="">Selecione o cliente</option>
-              {(db.clients || []).map((c) => <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>)}
+              {(db.clients || []).slice().sort((a, b) => (a.nomeFantasia || a.razaoSocial || '').localeCompare(b.nomeFantasia || b.razaoSocial || '', 'pt-BR', { sensitivity: 'base' })).map((c) => <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>)}
             </select>
           </Field>
           <Field label="Técnico responsável" required hint="Quem irá atender o cliente (Tarefa 26)">
@@ -149,8 +156,19 @@ export default function OrdensServico() {
             </select>
           </Field>
         </div>
-        <Field label="Veículo / Placa">
-          <input value={form.veiculo} onChange={(e) => set({ veiculo: e.target.value })} placeholder="Ex: Fiat Toro - ABC1D23" />
+        <div className="form-row">
+          <Field label="Veículo">
+            <input value={form.veiculo} onChange={(e) => set({ veiculo: e.target.value })} placeholder="Ex: Fiat Toro" />
+          </Field>
+          <Field label="Placa do veículo">
+            <input value={form.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })} placeholder="ABC1D23" maxLength={8} />
+          </Field>
+        </div>
+        <Field label="Nº do equipamento" hint="Nº de série cadastrado no estoque">
+          <select value={form.equipamentoId} onChange={(e) => set({ equipamentoId: e.target.value })}>
+            <option value="">Selecione (opcional)</option>
+            {equipamentos.map((eq) => <option key={eq.id} value={eq.id}>{eq.serial} · {eq.modelo}</option>)}
+          </select>
         </Field>
         <Field label="Endereço do cliente (atendimento)" hint="Preenchido automaticamente com o cadastro (Tarefa 26)">
           <input value={form.endereco} onChange={(e) => set({ endereco: e.target.value })} placeholder="Endereço onde o serviço será realizado" />

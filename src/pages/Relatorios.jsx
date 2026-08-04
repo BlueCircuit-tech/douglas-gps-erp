@@ -1,24 +1,33 @@
 import { useState, useMemo } from 'react'
+import { useParams, Navigate } from 'react-router-dom'
 import {
   ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from 'recharts'
 import {
   BarChart3, Download, FileText, DollarSign, Coins, TrendingUp,
-  Wrench, CheckCircle2, MapPin, Receipt,
+  Wrench, CheckCircle2, MapPin, Receipt, CalendarRange, ArrowUpFromLine,
 } from 'lucide-react'
 import { clientName, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { BRL, num, fmtDate, todayISO } from '../lib/format.js'
 import {
-  PageHead, Card, CardHead, Btn, Badge, Stat, Field, EmptyState, Segmented, useToast, StatusBadge,
+  PageHead, Card, CardHead, Btn, Badge, Stat, Field, EmptyState, useToast, StatusBadge,
 } from '../components/ui.jsx'
 
 const COLORS = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#dc2626', '#06b6d4']
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 const CAT_LABEL = { mensalidade: 'Mensalidade', instalacao: 'Instalação' }
-const PERIODO_LABEL = { mes: 'no mês', trimestre: 'no trimestre', ano: 'no ano' }
+
+// Dentro do período? Datas vazias não limitam (De/Até à escolha do usuário).
+const noPeriodo = (iso, ini, fim) => {
+  const d = String(iso || '').slice(0, 10)
+  if (!d) return !ini && !fim
+  if (ini && d < ini) return false
+  if (fim && d > fim) return false
+  return true
+}
 
 // Últimos N meses (chave YYYY-MM + rótulo curto), terminando no mês atual.
 function ultimosMeses(n) {
@@ -37,19 +46,22 @@ export default function Relatorios() {
   const { db } = useCollections(['contasReceber', 'despesas', 'clients', 'users', 'ordens', 'comissoes'])
   const { user } = useAuth()
   const toast = useToast()
-  const [tab, setTab] = useState('financeiro')
+  const { tab } = useParams()
   const [clienteId, setClienteId] = useState('todos')
-  const [periodo, setPeriodo] = useState('mes')
+  // Período personalizado (De/Até) — vale para o financeiro e o operacional.
+  const [dataIni, setDataIni] = useState('')
+  const [dataFim, setDataFim] = useState('')
 
   // ---------- FINANCEIRO ----------
   const contasCliente = useMemo(() => {
-    return (db.contasReceber || []).filter((c) => clienteId === 'todos' || c.clientId === clienteId)
-  }, [db, clienteId])
+    return (db.contasReceber || []).filter((c) =>
+      (clienteId === 'todos' || c.clientId === clienteId) && noPeriodo(c.vencimento, dataIni, dataFim))
+  }, [db, clienteId, dataIni, dataFim])
 
   const fin = useMemo(() => {
     const pagas = contasCliente.filter((c) => c.status === 'pago')
     const receita = pagas.reduce((s, c) => s + (c.valor || 0), 0)
-    const despesas = (db.despesas || []).reduce((s, d) => s + (d.valor || 0), 0)
+    const despesas = (db.despesas || []).filter((d) => noPeriodo(d.data, dataIni, dataFim)).reduce((s, d) => s + (d.valor || 0), 0)
     const lucro = receita - despesas
 
     // Receita por categoria (somente contas pagas, respeitando filtro de cliente)
@@ -75,7 +87,7 @@ export default function Relatorios() {
     })
 
     return { receita, despesas, lucro, porCategoria, fluxo }
-  }, [contasCliente, db])
+  }, [contasCliente, db, dataIni, dataFim])
 
   const exportCSV = () => {
     const head = ['Cliente', 'Descrição', 'Categoria', 'Valor', 'Vencimento', 'Status', 'Pago em']
@@ -107,11 +119,12 @@ export default function Relatorios() {
   // ---------- OPERACIONAL ----------
   const oper = useMemo(() => {
     const tecnicos = (db.users || []).filter((u) => u.role === 'tecnico')
-    const ordens = db.ordens || []
-    const comissoes = db.comissoes || []
+    const ordens = (db.ordens || []).filter((o) => noPeriodo(o.concluidaEm || o.abertaEm, dataIni, dataFim))
+    const comissoes = (db.comissoes || []).filter((c) => noPeriodo(c.data, dataIni, dataFim))
+    const feita = (o) => o.status === 'concluida' || o.status === 'concluida_tecnica'
     const linhas = tecnicos.map((t) => {
       const os = ordens.filter((o) => o.tecnicoId === t.id)
-      const concluidas = os.filter((o) => o.status === 'concluida').length
+      const concluidas = os.filter(feita).length
       const km = os.reduce((s, o) => s + (o.km || 0), 0)
       const comissao = comissoes
         .filter((c) => c.tipo === 'tecnico' && c.pessoaId === t.id)
@@ -124,42 +137,55 @@ export default function Relatorios() {
       km: a.km + l.km,
       comissao: a.comissao + l.comissao,
     }), { totalOS: 0, concluidas: 0, km: 0, comissao: 0 })
-    return { linhas, tot }
-  }, [db])
+    // Quantidades por tipo de serviço realizadas no período (pedido da reunião).
+    const realizadas = ordens.filter(feita)
+    const porTipo = {
+      instalacao: realizadas.filter((o) => o.tipo === 'instalacao').length,
+      manutencao: realizadas.filter((o) => o.tipo === 'manutencao').length,
+      retirada: realizadas.filter((o) => o.tipo === 'retirada').length,
+    }
+    return { linhas, tot, porTipo }
+  }, [db, dataIni, dataFim])
+
+  if (tab !== 'financeiro' && tab !== 'operacional') return <Navigate to="/relatorios/financeiro" replace />
+
+  const legendaPeriodo = dataIni || dataFim
+    ? `Período: ${dataIni ? fmtDate(dataIni) : 'início'} até ${dataFim ? fmtDate(dataFim) : 'hoje'}`
+    : 'Todo o período'
+
+  const filtroPeriodo = (
+    <>
+      <Field label="De"><input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} /></Field>
+      <Field label="Até"><input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} /></Field>
+      {(dataIni || dataFim) && (
+        <Btn size="sm" icon={<CalendarRange size={14} />} onClick={() => { setDataIni(''); setDataFim('') }} style={{ alignSelf: 'flex-end' }}>Limpar</Btn>
+      )}
+    </>
+  )
 
   return (
     <>
-      <PageHead title="Relatórios" subtitle="Indicadores financeiros e operacionais">
-        <Segmented value={tab} onChange={setTab} options={[
-          { value: 'financeiro', label: 'Financeiro' },
-          { value: 'operacional', label: 'Operacional' },
-        ]} />
-      </PageHead>
+      <PageHead
+        title={tab === 'financeiro' ? 'Relatório Financeiro' : 'Relatório Operacional'}
+        subtitle={tab === 'financeiro' ? 'Receitas, despesas e contas por período' : 'Instalações, manutenções, retiradas e desempenho da equipe'}
+      />
 
       {tab === 'financeiro' && (
         <>
-          {/* Filtros (Tarefas 11, 37) */}
+          {/* Filtros: cliente + período personalizado */}
           <Card>
-            <div className="card-head wrap">
+            <div className="card-head wrap" style={{ alignItems: 'flex-end' }}>
               <div style={{ minWidth: 260 }}>
                 <Field label="Cliente">
                   <select value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
                     <option value="todos">Todos os clientes</option>
-                    {(db.clients || []).map((c) => (
+                    {(db.clients || []).slice().sort((a, b) => (a.nomeFantasia || a.razaoSocial || '').localeCompare(b.nomeFantasia || b.razaoSocial || '', 'pt-BR', { sensitivity: 'base' })).map((c) => (
                       <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>
                     ))}
                   </select>
                 </Field>
               </div>
-              <div>
-                <Field label="Período">
-                  <Segmented value={periodo} onChange={setPeriodo} options={[
-                    { value: 'mes', label: 'Mês' },
-                    { value: 'trimestre', label: 'Trimestre' },
-                    { value: 'ano', label: 'Ano' },
-                  ]} />
-                </Field>
-              </div>
+              {filtroPeriodo}
               <div className="spacer" />
               <div className="flex gap-8 wrap" style={{ alignSelf: 'flex-end' }}>
                 <Btn icon={<Download size={16} />} onClick={exportCSV}>Exportar CSV</Btn>
@@ -170,8 +196,8 @@ export default function Relatorios() {
 
           {/* KPIs (Tarefas 11, 42) */}
           <div className="grid grid-3" style={{ marginTop: 16 }}>
-            <Stat tone="green" icon={<DollarSign size={19} />} label="Receita recebida" value={BRL(fin.receita)} delta={`Contas pagas ${PERIODO_LABEL[periodo]}`} deltaUp />
-            <Stat tone="red" icon={<Coins size={19} />} label="Despesas totais" value={BRL(fin.despesas)} />
+            <Stat tone="green" icon={<DollarSign size={19} />} label="Receita recebida" value={BRL(fin.receita)} delta={legendaPeriodo} deltaUp />
+            <Stat tone="red" icon={<Coins size={19} />} label="Despesas totais" value={BRL(fin.despesas)} delta={legendaPeriodo} />
             <Stat tone={fin.lucro >= 0 ? 'blue' : 'red'} icon={<TrendingUp size={19} />} label="Lucro líquido" value={BRL(fin.lucro)} delta={fin.lucro >= 0 ? 'Resultado positivo' : 'Resultado negativo'} deltaUp={fin.lucro >= 0} />
           </div>
 
@@ -250,6 +276,22 @@ export default function Relatorios() {
 
       {tab === 'operacional' && (
         <>
+          {/* Filtro de período personalizado */}
+          <Card style={{ marginBottom: 16 }}>
+            <div className="card-head wrap" style={{ alignItems: 'flex-end' }}>
+              {filtroPeriodo}
+              <div className="spacer" />
+              <span className="mut" style={{ fontSize: 12.5, alignSelf: 'flex-end' }}>{legendaPeriodo}</span>
+            </div>
+          </Card>
+
+          {/* Quantidades por tipo de serviço no período (reunião 04/08) */}
+          <div className="grid grid-3" style={{ marginBottom: 16 }}>
+            <Stat tone="blue" icon={<Wrench size={19} />} label="Instalações realizadas" value={num(oper.porTipo.instalacao)} delta={legendaPeriodo} />
+            <Stat tone="amber" icon={<Wrench size={19} />} label="Manutenções realizadas" value={num(oper.porTipo.manutencao)} delta={legendaPeriodo} />
+            <Stat tone="red" icon={<ArrowUpFromLine size={19} />} label="Retiradas realizadas" value={num(oper.porTipo.retirada)} delta={legendaPeriodo} />
+          </div>
+
           {/* KPIs operacionais (Tarefa 12) */}
           <div className="grid grid-4">
             <Stat tone="blue" icon={<Receipt size={19} />} label="Ordens de serviço" value={oper.tot.totalOS} />

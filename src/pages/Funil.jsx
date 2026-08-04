@@ -1,17 +1,20 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, TrendingUp, Coins, Target, Users, UserPlus, MessageSquare, Boxes, Send } from 'lucide-react'
+import { Plus, TrendingUp, Coins, Target, Users, UserPlus, MessageSquare, Boxes, Send, BellRing } from 'lucide-react'
 import { clientsApi, userName, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
-import { BRL, pct, maskPhone, fmtDateTime, uid } from '../lib/format.js'
+import { BRL, pct, maskPhone, fmtDate, fmtDateTime, todayISO, uid } from '../lib/format.js'
 import {
   PageHead, Card, Btn, Badge, Stat, Field, Modal, EmptyState, useToast,
 } from '../components/ui.jsx'
 import { FUNNEL } from '../data/seed.js'
 import { mensalidadeTotal } from '../lib/recorrencia.js'
 
-const emptyLead = () => ({ nome: '', whatsapp: '', telefoneFixo: '', email: '', periodoRetorno: '', valorMensal: '', quantidadeEquipamentos: '', socioId: '' })
+const emptyLead = () => ({
+  nome: '', nomeContato: '', whatsapp: '', telefoneFixo: '', email: '',
+  dataRetorno: '', observacoes: '', valorMensal: '', quantidadeEquipamentos: '', vendedorId: '',
+})
 
 export default function Funil() {
   const { db, refetch } = useCollections(['clients', 'users'])
@@ -75,18 +78,23 @@ export default function Funil() {
 
   const salvarLead = async () => {
     if (!form.nome.trim()) { toast('Informe o nome do lead', 'error'); return }
+    // Nome do contato entra na lista de contatos do cliente (aba Contatos).
+    const contatos = form.nomeContato.trim()
+      ? [{ id: uid('cti'), nome: form.nomeContato.trim(), cpf: '', rg: '', aniversario: '', whatsapp: form.whatsapp, email: form.email }]
+      : []
     const novo = {
       id: uid('c'),
       tipo: 'PF', stage: 'novo', status: 'lead', ativo: false,
       razaoSocial: form.nome.trim(), nomeFantasia: '',
-      cpfCnpj: '', ie: '', email: form.email, telefoneFixo: form.telefoneFixo, whatsapp: form.whatsapp,
-      telefoneFixo: '', emailFinanceiro: '', whatsappFinanceiro: '', site: '',
+      cpfCnpj: '', ie: '', email: form.email, whatsapp: form.whatsapp,
+      telefoneFixo: form.telefoneFixo, emailFinanceiro: '', whatsappFinanceiro: '', site: '',
       endereco: { cep: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: '' },
-      contatos: [], historicoVendas: [], conversas: [],
+      contatos, historicoVendas: [], conversas: [],
       planoId: '', socioId: form.vendedorId || '', vendedorId: '',
       valorMensal: Number(form.valorMensal) || 0, quantidadeEquipamentos: Number(form.quantidadeEquipamentos) || 0,
       prazoMeses: 12, valorInstalacao: 150,
-      observacoes: `Período de retorno: ${form.periodoRetorno || 'Não informado'}`, criadoEm: new Date().toISOString().slice(0, 10), contratoInicio: '',
+      dataRetorno: form.dataRetorno || '',
+      observacoes: form.observacoes.trim(), criadoEm: new Date().toISOString().slice(0, 10), contratoInicio: '',
     }
     try {
       await clientsApi.insert(novo)
@@ -189,6 +197,13 @@ export default function Funil() {
                         <div className="mut flex gap-6" style={{ fontSize: 12, marginTop: 6, alignItems: 'center' }}>
                           <Boxes size={13} /> {c.quantidadeEquipamentos ?? 0} equip.
                         </div>
+                        {c.dataRetorno && c.stage !== 'fechado' && c.stage !== 'perdido' && (
+                          <div style={{ marginTop: 6 }}>
+                            <Badge tone={String(c.dataRetorno).slice(0, 10) <= todayISO() ? 'red' : 'amber'}>
+                              <BellRing size={12} /> Retorno {fmtDate(c.dataRetorno)}
+                            </Badge>
+                          </div>
+                        )}
                         <div className="between" style={{ marginTop: 8, alignItems: 'center' }}>
                           <div className="mut flex gap-6" style={{ fontSize: 12, alignItems: 'center' }}>
                             <Users size={13} /> {userName(c.socioId)}
@@ -222,9 +237,14 @@ export default function Funil() {
         icon={<Plus size={20} color="var(--brand)" />}
         footer={<><Btn onClick={() => setOpen(false)}>Cancelar</Btn><Btn variant="primary" onClick={salvarLead}>Adicionar ao funil</Btn></>}
       >
-        <Field label="Nome / Razão social" required>
-          <input value={form.nome} onChange={(e) => set({ nome: e.target.value })} placeholder="Nome do contato ou empresa" />
-        </Field>
+        <div className="form-row">
+          <Field label="Nome / Razão social" required hint="Nome da empresa ou do lead">
+            <input value={form.nome} onChange={(e) => set({ nome: e.target.value })} placeholder="Ex.: Pedra Verde" />
+          </Field>
+          <Field label="Nome do contato" hint="Com quem falar na empresa">
+            <input value={form.nomeContato} onChange={(e) => set({ nomeContato: e.target.value })} placeholder="Nome da pessoa de contato" />
+          </Field>
+        </div>
         <div className="form-row">
           <Field label="WhatsApp">
             <input value={form.whatsapp} onChange={(e) => set({ whatsapp: e.target.value })} placeholder={maskPhone('11999990000')} />
@@ -245,8 +265,8 @@ export default function Funil() {
           </Field>
         </div>
         <div className="form-row">
-          <Field label="Período de retorno" hint="Ex.: quinzenal, mensal">
-            <input value={form.periodoRetorno} onChange={(e) => set({ periodoRetorno: e.target.value })} placeholder="Ex.: quinzenal" />
+          <Field label="Data de retorno" hint="O sistema avisa nas Notificações no dia">
+            <input type="date" value={form.dataRetorno} onChange={(e) => set({ dataRetorno: e.target.value })} />
           </Field>
           <Field label="Vendedor">
             <select value={form.vendedorId} onChange={(e) => set({ vendedorId: e.target.value })}>
@@ -255,6 +275,9 @@ export default function Funil() {
             </select>
           </Field>
         </div>
+        <Field label="Observações" hint="Histórico do que foi conversado com o cliente">
+          <textarea rows={3} value={form.observacoes} onChange={(e) => set({ observacoes: e.target.value })} placeholder="Ex.: falou com o Sr. João, pediu retorno após o dia 10..." />
+        </Field>
         <div className="mut" style={{ fontSize: 12, marginTop: 4 }}>
           Mensalidade estimada: <span className="bold mono">{BRL((Number(form.valorMensal) || 0) * (Number(form.quantidadeEquipamentos) || 0))}</span>/mês.
           O lead entra no estágio <span className="bold">Novo Lead</span>.

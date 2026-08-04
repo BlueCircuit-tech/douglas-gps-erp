@@ -11,12 +11,12 @@ export const rowToApp = (row) => {
 }
 
 const DATE_FIELDS = {
-  clients: ['contratoInicio', 'criadoEm', 'dataAtivacao', 'dataCancelamento', 'dataFaturamento'],
+  clients: ['contratoInicio', 'criadoEm', 'dataAtivacao', 'dataCancelamento', 'dataFaturamento', 'dataNascimento', 'dataRetorno'],
   fornecedores: ['criadoEm'],
   equipamentos: ['data'],
   chips: ['data', 'dataCancelamento'],
   contatos: ['aniversario'],
-  historico_vendas: ['data'],
+  historico_vendas: ['data', 'dataFaturamento'],
   conversas: ['data'],
   contas_receber: ['vencimento', 'pagoEm'],
   contas_pagar: ['vencimento', 'pagoEm'],
@@ -147,7 +147,7 @@ async function fetchPessoas(table, coll, ownerType) {
     o.endereco = e ? { cep: e.cep, logradouro: e.logradouro, numero: e.numero, bairro: e.bairro, cidade: e.cidade, uf: e.uf } : emptyEndereco()
     o.contatos = (ctByOwner[row.id] || []).map(mapContato)
     if (coll === 'clients') {
-      o.historicoVendas = (histByClient[row.id] || []).map((h) => ({ id: h.id, tipo: h.tipo, data: h.data, quantidade: h.quantidade, valorUnit: h.valor_unit, valorMensal: h.valor_mensal, prazoMeses: h.prazo_meses, descricao: h.descricao }))
+      o.historicoVendas = (histByClient[row.id] || []).map((h) => ({ id: h.id, tipo: h.tipo, data: h.data, quantidade: h.quantidade, valorUnit: h.valor_unit, valorMensal: h.valor_mensal, prazoMeses: h.prazo_meses, descricao: h.descricao, dataFaturamento: h.data_faturamento, vendedorId: h.vendedor_id }))
       o.conversas = (convByClient[row.id] || []).map((c) => ({ id: c.id, autor: c.autor_id, data: c.data, texto: c.texto }))
     }
     return o
@@ -196,6 +196,7 @@ function pessoaApi(table, coll, ownerType) {
         await supabase.from('historico_vendas').insert(historicoVendas.map((h) => ({
           client_id: id, tipo: h.tipo, data: h.data || null, quantidade: h.quantidade,
           valor_unit: h.valorUnit, valor_mensal: h.valorMensal, prazo_meses: h.prazoMeses, descricao: h.descricao,
+          data_faturamento: h.dataFaturamento || null, vendedor_id: h.vendedorId || null,
         })))
       }
       return { ...rowToApp(data), endereco: endereco || emptyEndereco(), contatos: contatos || [], historicoVendas: historicoVendas || [], conversas: conversas || [] }
@@ -214,6 +215,7 @@ function pessoaApi(table, coll, ownerType) {
           await supabase.from('historico_vendas').insert(historicoVendas.map((h) => ({
             client_id: id, tipo: h.tipo, data: h.data || null, quantidade: h.quantidade,
             valor_unit: h.valorUnit, valor_mensal: h.valorMensal, prazo_meses: h.prazoMeses, descricao: h.descricao,
+            data_faturamento: h.dataFaturamento || null, vendedor_id: h.vendedorId || null,
           })))
         }
       }

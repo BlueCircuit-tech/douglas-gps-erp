@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, Pencil, Cake, MapPin, Phone, Globe, User, Users2, FileText, Truck,
+  ArrowLeft, Pencil, Cake, MapPin, Phone, Globe, User, Users2, FileText, Truck, Trash2,
 } from 'lucide-react'
 import { fornecedoresApi, logAudit } from '../data/api.js'
 import { useCollections } from '../hooks/useSupabase.js'
@@ -30,6 +30,7 @@ export default function FornecedorDetalhe() {
   const [tab, setTab] = useState('geral')
   const [saving, setSaving] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
+  const [delOpen, setDelOpen] = useState(false)
   const [form, setForm] = useState(() => (forn ? fromPessoa(forn, 'fornecedor') : null))
 
   if (!forn) {
@@ -60,11 +61,23 @@ export default function FornecedorDetalhe() {
     }
   }
 
+  const excluirFornecedor = async () => {
+    try {
+      await fornecedoresApi.remove(forn.id)
+      logAudit(user.id, 'excluir', 'fornecedor', `Excluiu ${nome}`)
+      toast('Fornecedor excluído')
+      navigate('/fornecedores')
+    } catch (e) {
+      toast('Erro ao excluir: ' + e.message, 'error')
+    }
+  }
+
   return (
     <>
       <PageHead title={nome} subtitle={`${forn.tipo === 'PJ' ? 'Pessoa Jurídica' : 'Pessoa Física'} · ${maskDoc(forn.cpfCnpj)}`}>
         <Btn icon={<ArrowLeft size={16} />} onClick={() => navigate('/fornecedores')}>Voltar</Btn>
         <Btn variant="primary" icon={<Pencil size={16} />} onClick={abrirEdicao}>Editar</Btn>
+        <Btn variant="danger" icon={<Trash2 size={16} />} onClick={() => setDelOpen(true)}>Excluir</Btn>
       </PageHead>
 
       <Card pad>
@@ -160,6 +173,14 @@ export default function FornecedorDetalhe() {
           <PessoaForm kind="fornecedor" form={form} setForm={setForm} db={db} />
         </Modal>
       )}
+
+      {/* Modal: confirmar exclusão */}
+      <Modal open={delOpen} onClose={() => setDelOpen(false)} title="Excluir fornecedor" icon={<Trash2 size={20} color="var(--red)" />}
+        footer={<><Btn onClick={() => setDelOpen(false)}>Cancelar</Btn><Btn variant="danger" onClick={excluirFornecedor}>Excluir</Btn></>}>
+        <div className="soft">
+          Excluir o fornecedor <b>{nome}</b>? Contatos e endereço deste cadastro serão removidos.
+        </div>
+      </Modal>
     </>
   )
 }

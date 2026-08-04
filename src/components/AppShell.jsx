@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, SquareKanban, ClipboardList, Wallet, Receipt,
   Coins, FileText, Calculator, Package, Layers, BarChart3, ShieldCheck,
   LifeBuoy, Search, LogOut, MapPin, ChevronDown, ExternalLink, Truck,
-  Smartphone, Link2,
+  Smartphone, Link2, Wrench, TrendingUp,
 } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCollections } from '../hooks/useSupabase.js'
@@ -21,7 +21,8 @@ const NAV = [
     { key: 'fornecedores', to: '/fornecedores', label: 'Fornecedores', icon: Truck },
     { key: 'funil', to: '/funil', label: 'Funil de Vendas', icon: SquareKanban },
     { key: 'contratos', to: '/contratos', label: 'Contratos', icon: FileText },
-    { key: 'comissoes', to: '/comissoes', label: 'Comissões', icon: Coins },
+    { key: 'comissoes', to: '/comissoes/vendedores', label: 'Comissões · Vendedores', icon: Coins },
+    { key: 'comissoes', to: '/comissoes/tecnicos', label: 'Comissões · Técnicos', icon: Wrench },
   ]},
   { section: 'Operação', items: [
     { key: 'os', to: '/os', label: 'Ordens de Serviço', icon: ClipboardList },
@@ -32,16 +33,18 @@ const NAV = [
     { key: 'estoque', to: '/estoque/vinculos', label: 'Equipamento/Chip', icon: Link2 },
   ]},
   { section: 'Financeiro', items: [
-    { key: 'financeiro', to: '/financeiro', label: 'Financeiro', icon: Wallet },
+    { key: 'financeiro', to: '/financeiro/receber', label: 'Contas a Receber', icon: Wallet },
+    { key: 'financeiro', to: '/financeiro/pagar', label: 'Contas a Pagar', icon: Receipt },
     { key: 'boletos', to: '/boletos', label: 'Boletos', icon: Receipt },
     { key: 'contabilidade', to: '/contabilidade', label: 'Contabilidade', icon: Calculator },
   ]},
   { section: 'Cadastros', items: [
-    { key: 'produtos', to: '/produtos', label: 'Produtos e Serviços', icon: Package },
+    // "Produtos e Serviços" removido do menu a pedido do cliente (reunião 04/08); a rota /produtos continua ativa.
     { key: 'planos', to: '/planos', label: 'Planos', icon: Layers },
   ]},
   { section: 'Gestão', items: [
-    { key: 'relatorios', to: '/relatorios', label: 'Relatórios', icon: BarChart3 },
+    { key: 'relatorios', to: '/relatorios/financeiro', label: 'Relatório Financeiro', icon: BarChart3 },
+    { key: 'relatorios', to: '/relatorios/operacional', label: 'Relatório Operacional', icon: TrendingUp },
     { key: 'equipe', to: '/equipe', label: 'Equipe', icon: Users },
     { key: 'auditoria', to: '/auditoria', label: 'Auditoria', icon: ShieldCheck },
     { key: 'ajuda', to: '/ajuda', label: 'Central de Ajuda', icon: LifeBuoy },
