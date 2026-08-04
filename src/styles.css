@@ -79,8 +79,6 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
   height: 62px; background: var(--surface); border-bottom: 1px solid var(--border);
   display: flex; align-items: center; gap: 16px; padding: 0 26px; position: sticky; top: 0; z-index: 20;
 }
-.topbar .search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; color: var(--text-mut); }
-.topbar .search input { border: none; background: transparent; outline: none; flex: 1; color: var(--text); }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 14px; }
 .content { padding: 26px; flex: 1; max-width: 1320px; width: 100%; margin: 0 auto; }
 

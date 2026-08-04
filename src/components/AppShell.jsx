@@ -3,7 +3,7 @@ import { useState } from 'react'
 import {
   LayoutDashboard, Users, SquareKanban, ClipboardList, Wallet, Receipt,
   Coins, FileText, Calculator, Package, Layers, BarChart3, ShieldCheck,
-  LifeBuoy, Search, LogOut, MapPin, ChevronDown, ExternalLink, Truck,
+  LifeBuoy, LogOut, MapPin, ChevronDown, ExternalLink, Truck,
   Smartphone, Link2, Wrench, TrendingUp,
 } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -101,10 +101,6 @@ export default function AppShell({ children }) {
 
       <div className="main">
         <header className="topbar">
-          <div className="search">
-            <Search size={17} />
-            <input placeholder="Buscar clientes, OS, boletos..." />
-          </div>
           <div className="topbar-actions">
             {/* <a className="btn btn-sm" href={db.meta?.homolog} target="_blank" rel="noreferrer" title="Abrir homologação">
               <ExternalLink size={15} /> Homologação
